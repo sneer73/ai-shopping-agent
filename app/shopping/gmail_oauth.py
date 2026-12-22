@@ -1,4 +1,5 @@
-from google.auth.transport.requests import Request
+import secrets
+
 from google_auth_oauthlib.flow import Flow
 
 from app.shopping.oauth_config import get_allowed_google_email, get_google_client_config
@@ -10,27 +11,34 @@ GOOGLE_EMAIL_SCOPE = "https://www.googleapis.com/auth/userinfo.email"
 
 def build_authorization_url() -> str:
     config = get_google_client_config()
+    code_verifier = secrets.token_urlsafe(64)
+    state = create_oauth_state(code_verifier)
     flow = Flow.from_client_config(
         config,
         scopes=[GMAIL_READONLY_SCOPE, GOOGLE_EMAIL_SCOPE],
-        state=create_oauth_state(),
+        state=state,
+        code_verifier=code_verifier,
+        autogenerate_code_verifier=False,
     )
     flow.redirect_uri = config["web"]["redirect_uris"][0]
     url, _ = flow.authorization_url(
         access_type="offline",
         include_granted_scopes="false",
         prompt="consent",
+        code_challenge_method="S256",
     )
     return url
 
 
 def exchange_authorization_code(code: str, state: str) -> dict:
-    validate_oauth_state(state)
+    code_verifier = validate_oauth_state(state)
     config = get_google_client_config()
     flow = Flow.from_client_config(
         config,
         scopes=[GMAIL_READONLY_SCOPE, GOOGLE_EMAIL_SCOPE],
         state=state,
+        code_verifier=code_verifier,
+        autogenerate_code_verifier=False,
     )
     flow.redirect_uri = config["web"]["redirect_uris"][0]
     flow.fetch_token(code=code)
