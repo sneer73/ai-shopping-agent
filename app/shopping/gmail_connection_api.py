@@ -1,19 +1,23 @@
+import hmac
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query
 from sqlalchemy import select
 
 from app.db.session import create_session_factory
 from app.shopping.gmail_oauth import build_authorization_url, exchange_authorization_code
 from app.shopping.models import ShoppingSourceConnection
+from app.shopping.oauth_config import get_connect_key
 from app.shopping.secret_store import GoogleSecretStore
 
 router = APIRouter(prefix="/api/connections/gmail", tags=["gmail-connection"])
 
 
 @router.get("/authorize")
-def authorize_gmail():
+def authorize_gmail(x_shopping_connect_key: str = Header(default="")):
     try:
+        if not hmac.compare_digest(x_shopping_connect_key, get_connect_key()):
+            raise HTTPException(status_code=401, detail="Unauthorized")
         return {"authorization_url": build_authorization_url()}
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
