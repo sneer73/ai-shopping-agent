@@ -11,6 +11,8 @@ logger = logging.getLogger(__name__)
 
 GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 GOOGLE_EMAIL_SCOPE = "https://www.googleapis.com/auth/userinfo.email"
+OPENID_SCOPE = "openid"
+GMAIL_OAUTH_SCOPES = [OPENID_SCOPE, GMAIL_READONLY_SCOPE, GOOGLE_EMAIL_SCOPE]
 
 
 def _log_oauth_step_failure(step: str, exc: Exception) -> None:
@@ -60,7 +62,7 @@ def build_authorization_url() -> str:
     state = create_oauth_state(code_verifier)
     flow = Flow.from_client_config(
         config,
-        scopes=[GMAIL_READONLY_SCOPE, GOOGLE_EMAIL_SCOPE],
+        scopes=GMAIL_OAUTH_SCOPES,
         state=state,
         code_verifier=code_verifier,
         autogenerate_code_verifier=False,
@@ -86,7 +88,7 @@ def exchange_authorization_code(code: str, state: str) -> dict:
         config = get_google_client_config()
         flow = Flow.from_client_config(
             config,
-            scopes=[GMAIL_READONLY_SCOPE, GOOGLE_EMAIL_SCOPE],
+            scopes=GMAIL_OAUTH_SCOPES,
             state=state,
             code_verifier=code_verifier,
             autogenerate_code_verifier=False,
@@ -137,7 +139,7 @@ def exchange_authorization_code(code: str, state: str) -> dict:
         "token_uri": credentials.token_uri,
         "client_id": credentials.client_id,
         "client_secret": credentials.client_secret,
-        "scopes": list(credentials.scopes or [GMAIL_READONLY_SCOPE, GOOGLE_EMAIL_SCOPE]),
+        "scopes": list(credentials.scopes or GMAIL_OAUTH_SCOPES),
         "google_account_id": str(profile.get("id", "")),
         "google_email": email,
     }
