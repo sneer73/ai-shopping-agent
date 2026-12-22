@@ -20,11 +20,13 @@ def test_order_graph_persists_structured_data_and_secret_reference_only():
             account_label="buyer@example.test", status="connected",
             granted_scopes=["https://www.googleapis.com/auth/gmail.readonly"],
             token_secret_ref="secret-manager://shopping/gmail/account-123")
+        session.add(source)
+        session.flush()
         order = ShoppingOrder(source=source, deduplication_key="sha256:example",
             seller_name="Example Store", currency="PLN", status="unknown", needs_review=True)
         order.items.append(ShoppingOrderItem(title="Coffee filter", quantity=1))
         order.costs.append(ShoppingOrderCost(cost_type="delivery", amount=9.99, currency="PLN"))
-        order.evidence.append(ShoppingOrderEvidence(source_connection=source,
+        order.evidence.append(ShoppingOrderEvidence(source_connection_id=source.id,
             evidence_type="gmail_message", external_reference="gmail-message-id-123",
             content_fingerprint="sha256:message"))
         session.add(order)
