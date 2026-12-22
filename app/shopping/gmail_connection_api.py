@@ -118,11 +118,19 @@ def gmail_callback(code: str = Query(min_length=1), state: str = Query(min_lengt
             http_status = getattr(response, "status_code", None)
         if not isinstance(http_status, int):
             http_status = 0
+        # OAuth error descriptions are provider-supplied. Keep only a short,
+        # conservative character set; never log response bodies or request data.
+        provider_description = getattr(exc, "description", None)
+        if not isinstance(provider_description, str):
+            provider_description = ""
+        provider_description = re.sub(r"[^A-Za-z0-9 _.,:;()/-]", "", provider_description)[:160]
         logger.error(
-            "Gmail callback failed at stage=%s exception_type=%s provider_error=%s http_status=%s",
+            "Gmail callback failed at stage=%s exception_type=%s provider_error=%s "
+            "http_status=%s provider_description=%s",
             stage,
             type(exc).__name__,
             provider_error,
             http_status,
+            provider_description or "unavailable",
         )
         raise HTTPException(status_code=502, detail="Gmail connection could not be completed") from exc
