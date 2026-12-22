@@ -59,3 +59,18 @@ def test_gmail_test_read_requires_private_connect_key(monkeypatch):
     monkeypatch.setattr("app.shopping.gmail_connection_api.get_connect_key", lambda: "private-key")
     response = client.get("/api/connections/gmail/test-read")
     assert response.status_code == 401
+
+
+def test_gmail_import_preview_requires_private_connect_key(monkeypatch):
+    monkeypatch.setattr("app.shopping.gmail_connection_api.get_connect_key", lambda: "private-key")
+    response = client.get("/api/connections/gmail/preview")
+    assert response.status_code == 401
+
+
+def test_gmail_import_preview_rejects_wrong_private_connect_key(monkeypatch):
+    monkeypatch.setattr("app.shopping.gmail_connection_api.get_connect_key", lambda: "private-key")
+    response = client.get(
+        "/api/connections/gmail/preview",
+        headers={"X-Shopping-Connect-Key": "wrong-key"},
+    )
+    assert response.status_code == 401
