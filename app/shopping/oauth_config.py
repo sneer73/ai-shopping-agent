@@ -16,6 +16,10 @@ def get_connect_key() -> str:
     return required_env("GMAIL_CONNECT_KEY")
 
 
+def get_allowed_google_email() -> str:
+    return required_env("GMAIL_ALLOWED_EMAIL").strip().lower()
+
+
 def get_google_client_config() -> dict:
     return {
         "web": {
