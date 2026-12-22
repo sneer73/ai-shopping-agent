@@ -246,3 +246,117 @@ def gmail_callback(code: str = Query(min_length=1), state: str = Query(min_lengt
             provider_description or "unavailable",
         )
         raise HTTPException(status_code=502, detail="Gmail connection could not be completed") from exc
+
+
+def _classify_purchase_message(sender: str, subject: str) -> str:
+    text = f"{sender} {subject}".casefold()
+    rules = (
+        ("refund_return", ("refund", "return", "zwrot", "reklamac")),
+        ("delivery_shipping", ("shipped", "shipping", "delivery", "tracking", "wysłan", "dostaw", "kurier")),
+        ("invoice_receipt", ("invoice", "receipt", "faktura", "paragon")),
+        ("payment", ("payment", "paid", "charge", " płat", "payment")),
+        ("order_confirmation", ("order", "ordered", "confirmation", "zamów", "potwierdzenie")),
+    )
+    for category, terms in rules:
+        if any(term in text for term in terms):
+            return category
+    return "possible_purchase"
+
+
+@router.get("/preview")
+def gmail_import_preview(
+    x_shopping_connect_key: str = Header(default=""),
+    limit: int = Query(default=25, ge=1, le=25),
+):
+    """Preview likely purchase-related Gmail headers from the last 24 months; never persist data."""
+    if not hmac.compare_digest(x_shopping_connect_key, get_connect_key()):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    Session = create_session_factory()
+    with Session() as session:
+        connection = session.scalar(
+            select(ShoppingSourceConnection).where(
+                ShoppingSourceConnection.provider == "gmail",
+                ShoppingSourceConnection.status == "connected",
+            )
+        )
+        if connection is None or not connection.token_secret_ref:
+            raise HTTPException(status_code=409, detail="Gmail is not connected")
+        secret_ref = connection.token_secret_ref
+        account = connection.account_label
+
+    try:
+        payload = GoogleSecretStore().get(secret_ref)
+        credentials = Credentials(
+            token=payload.get("token"),
+            refresh_token=payload["refresh_token"],
+            token_uri=payload["token_uri"],
+            client_id=payload["client_id"],
+            client_secret=payload["client_secret"],
+            scopes=payload.get("scopes"),
+        )
+        credentials.refresh(GoogleAuthRequest())
+
+        from datetime import timedelta
+
+        cutoff = datetime.now(timezone.utc) - timedelta(days=730)
+        gmail_after = cutoff.strftime("%Y/%m/%d")
+        query = (
+            f"after:{gmail_after} "
+            '{order OR ordered OR confirmation OR receipt OR invoice OR payment OR shipped OR delivery OR refund OR return '
+            '"zamówienie" OR "faktura" OR "potwierdzenie" OR "wysłano" OR "zwrot"}'
+        )
+        listing = requests.get(
+            "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+            headers={"Authorization": f"Bearer {credentials.token}"},
+            params={"q": query, "maxResults": limit},
+            timeout=20,
+        )
+        listing.raise_for_status()
+        message_refs = listing.json().get("messages", [])
+
+        results = []
+        for message_ref in message_refs:
+            response = requests.get(
+                f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{message_ref['id']}",
+                headers={"Authorization": f"Bearer {credentials.token}"},
+                params={
+                    "format": "metadata",
+                    "metadataHeaders": ["From", "Subject", "Date"],
+                },
+                timeout=15,
+            )
+            response.raise_for_status()
+            headers = {
+                item.get("name", "").lower(): item.get("value", "")
+                for item in response.json().get("payload", {}).get("headers", [])
+                if item.get("name", "").lower() in {"from", "subject", "date"}
+            }
+            sender = headers.get("from", "")
+            subject = headers.get("subject", "")
+            results.append({
+                "date": headers.get("date"),
+                "from": sender,
+                "subject": subject,
+                "category": _classify_purchase_message(sender, subject),
+            })
+
+        return {
+            "status": "preview_only",
+            "account": account,
+            "lookback_days": 730,
+            "returned": len(results),
+            "limit": limit,
+            "messages": results,
+            "persisted": False,
+            "message_bodies_read": False,
+        }
+    except Exception as exc:
+        logger.error(
+            "Gmail import preview failed exception_type=%s",
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Gmail preview failed; check application logs",
+        ) from exc
