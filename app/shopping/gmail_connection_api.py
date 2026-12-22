@@ -51,7 +51,7 @@ def gmail_callback(code: str = Query(min_length=1), state: str = Query(min_lengt
             )
             session.add(connection)
             session.flush()
-            secret_ref = store.put(str(connection.id), credential_payload)
+            secret_ref = store.put(credential_payload)
             connection.token_secret_ref = secret_ref
             session.commit()
         return {"status": "connected", "message": "Gmail account connected. You can close this page."}
