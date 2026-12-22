@@ -1,10 +1,8 @@
 name: Generate PWA lockfile
 
 on:
-  pull_request:
-    paths:
-      - "web/shopping-pwa/package.json"
-      - ".github/workflows/generate-pwa-lockfile.yml"
+  push:
+    branches: ["migration/shopping-agent-standalone"]
 
 permissions:
   contents: write
