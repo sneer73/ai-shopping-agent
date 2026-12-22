@@ -37,8 +37,10 @@ def _log_oauth_config_fingerprint(event: str) -> None:
 
 
 @router.get("/status")
-def gmail_connection_status():
+def gmail_connection_status(x_shopping_connect_key: str = Header(default="")):
     """Return safe Gmail connection metadata without exposing credential material."""
+    if not hmac.compare_digest(x_shopping_connect_key, get_connect_key()):
+        raise HTTPException(status_code=401, detail="Unauthorized")
     Session = create_session_factory()
     with Session() as session:
         connection = session.scalar(
