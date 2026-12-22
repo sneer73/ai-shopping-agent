@@ -1,3 +1,5 @@
+import logging
+import re
 import secrets
 
 from google_auth_oauthlib.flow import Flow
@@ -5,8 +7,35 @@ from google_auth_oauthlib.flow import Flow
 from app.shopping.oauth_config import get_allowed_google_email, get_google_client_config
 from app.shopping.oauth_state import create_oauth_state, validate_oauth_state
 
+logger = logging.getLogger(__name__)
+
 GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 GOOGLE_EMAIL_SCOPE = "https://www.googleapis.com/auth/userinfo.email"
+
+
+def _log_oauth_step_failure(step: str, exc: Exception) -> None:
+    provider_error = getattr(exc, "error", None)
+    if not isinstance(provider_error, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", provider_error):
+        provider_error = "unavailable"
+    http_status = getattr(exc, "status_code", None)
+    if not isinstance(http_status, int):
+        response = getattr(exc, "response", None)
+        http_status = getattr(response, "status_code", None)
+    if not isinstance(http_status, int):
+        http_status = 0
+    description = getattr(exc, "description", None)
+    if not isinstance(description, str):
+        description = ""
+    description = re.sub(r"[^A-Za-z0-9 _.,:;()/-]", "", description)[:160]
+    logger.error(
+        "Gmail OAuth step failed step=%s exception_type=%s provider_error=%s "
+        "http_status=%s provider_description=%s",
+        step,
+        type(exc).__name__,
+        provider_error,
+        http_status,
+        description or "unavailable",
+    )
 
 
 def build_authorization_url() -> str:
@@ -31,36 +60,60 @@ def build_authorization_url() -> str:
 
 
 def exchange_authorization_code(code: str, state: str) -> dict:
-    code_verifier = validate_oauth_state(state)
-    config = get_google_client_config()
-    flow = Flow.from_client_config(
-        config,
-        scopes=[GMAIL_READONLY_SCOPE, GOOGLE_EMAIL_SCOPE],
-        state=state,
-        code_verifier=code_verifier,
-        autogenerate_code_verifier=False,
-    )
-    flow.redirect_uri = config["web"]["redirect_uris"][0]
-    flow.fetch_token(code=code)
-    credentials = flow.credentials
+    try:
+        code_verifier = validate_oauth_state(state)
+    except Exception as exc:
+        _log_oauth_step_failure("state_validation", exc)
+        raise
+
+    try:
+        config = get_google_client_config()
+        flow = Flow.from_client_config(
+            config,
+            scopes=[GMAIL_READONLY_SCOPE, GOOGLE_EMAIL_SCOPE],
+            state=state,
+            code_verifier=code_verifier,
+            autogenerate_code_verifier=False,
+        )
+        flow.redirect_uri = config["web"]["redirect_uris"][0]
+    except Exception as exc:
+        _log_oauth_step_failure("flow_configuration", exc)
+        raise
+
+    try:
+        flow.fetch_token(code=code)
+        credentials = flow.credentials
+    except Exception as exc:
+        _log_oauth_step_failure("token_exchange", exc)
+        raise
+
     if not credentials.refresh_token:
         raise ValueError("Google did not return a refresh token; reconnect with consent")
 
     # Ask Google for the identity associated with this access token.
     import requests
 
-    response = requests.get(
-        "https://www.googleapis.com/oauth2/v2/userinfo",
-        headers={"Authorization": f"Bearer {credentials.token}"},
-        timeout=10,
-    )
-    response.raise_for_status()
-    profile = response.json()
-    email = str(profile.get("email", "")).strip().lower()
-    if not email or profile.get("verified_email") is not True:
-        raise ValueError("Google account email is missing or not verified")
-    if email != get_allowed_google_email():
-        raise ValueError("This Google account is not on the Shopping Agent allowlist")
+    try:
+        response = requests.get(
+            "https://www.googleapis.com/oauth2/v2/userinfo",
+            headers={"Authorization": f"Bearer {credentials.token}"},
+            timeout=10,
+        )
+        response.raise_for_status()
+        profile = response.json()
+    except Exception as exc:
+        _log_oauth_step_failure("userinfo_request", exc)
+        raise
+
+    try:
+        email = str(profile.get("email", "")).strip().lower()
+        if not email or profile.get("verified_email") is not True:
+            raise ValueError("Google account email is missing or not verified")
+        if email != get_allowed_google_email():
+            raise ValueError("This Google account is not on the Shopping Agent allowlist")
+    except Exception as exc:
+        _log_oauth_step_failure("identity_validation", exc)
+        raise
 
     return {
         "token": credentials.token,
