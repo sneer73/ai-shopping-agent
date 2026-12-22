@@ -1,3 +1,4 @@
+from decimal import Decimal
 from sqlalchemy import create_engine, inspect
 from sqlalchemy.orm import Session
 from app.db.base import Base
@@ -33,6 +34,6 @@ def test_order_graph_persists_structured_data_and_secret_reference_only():
         session.commit()
         saved = session.query(ShoppingOrder).one()
         assert saved.items[0].title == "Coffee filter"
-        assert saved.costs[0].amount == 9.99
+        assert saved.costs[0].amount == Decimal("9.99")
         assert saved.evidence[0].external_reference == "gmail-message-id-123"
         assert saved.source.token_secret_ref.startswith("secret-manager://")
