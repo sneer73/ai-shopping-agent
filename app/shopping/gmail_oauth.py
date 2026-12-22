@@ -1,18 +1,21 @@
+from google.auth.transport.requests import Request
 from google_auth_oauthlib.flow import Flow
 
-from app.shopping.oauth_config import get_google_client_config
+from app.shopping.oauth_config import get_allowed_google_email, get_google_client_config
 from app.shopping.oauth_state import create_oauth_state, validate_oauth_state
 
 GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+GOOGLE_EMAIL_SCOPE = "https://www.googleapis.com/auth/userinfo.email"
 
 
 def build_authorization_url() -> str:
+    config = get_google_client_config()
     flow = Flow.from_client_config(
-        get_google_client_config(),
-        scopes=[GMAIL_READONLY_SCOPE],
+        config,
+        scopes=[GMAIL_READONLY_SCOPE, GOOGLE_EMAIL_SCOPE],
         state=create_oauth_state(),
     )
-    flow.redirect_uri = get_google_client_config()["web"]["redirect_uris"][0]
+    flow.redirect_uri = config["web"]["redirect_uris"][0]
     url, _ = flow.authorization_url(
         access_type="offline",
         include_granted_scopes="false",
@@ -26,7 +29,7 @@ def exchange_authorization_code(code: str, state: str) -> dict:
     config = get_google_client_config()
     flow = Flow.from_client_config(
         config,
-        scopes=[GMAIL_READONLY_SCOPE],
+        scopes=[GMAIL_READONLY_SCOPE, GOOGLE_EMAIL_SCOPE],
         state=state,
     )
     flow.redirect_uri = config["web"]["redirect_uris"][0]
@@ -34,11 +37,30 @@ def exchange_authorization_code(code: str, state: str) -> dict:
     credentials = flow.credentials
     if not credentials.refresh_token:
         raise ValueError("Google did not return a refresh token; reconnect with consent")
+
+    # Ask Google for the identity associated with this access token.
+    import requests
+
+    response = requests.get(
+        "https://www.googleapis.com/oauth2/v2/userinfo",
+        headers={"Authorization": f"Bearer {credentials.token}"},
+        timeout=10,
+    )
+    response.raise_for_status()
+    profile = response.json()
+    email = str(profile.get("email", "")).strip().lower()
+    if not email or profile.get("verified_email") is not True:
+        raise ValueError("Google account email is missing or not verified")
+    if email != get_allowed_google_email():
+        raise ValueError("This Google account is not on the Shopping Agent allowlist")
+
     return {
         "token": credentials.token,
         "refresh_token": credentials.refresh_token,
         "token_uri": credentials.token_uri,
         "client_id": credentials.client_id,
         "client_secret": credentials.client_secret,
-        "scopes": list(credentials.scopes or [GMAIL_READONLY_SCOPE]),
+        "scopes": list(credentials.scopes or [GMAIL_READONLY_SCOPE, GOOGLE_EMAIL_SCOPE]),
+        "google_account_id": str(profile.get("id", "")),
+        "google_email": email,
     }
