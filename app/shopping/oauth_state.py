@@ -14,16 +14,16 @@ def _serializer() -> URLSafeTimedSerializer:
     return URLSafeTimedSerializer(get_oauth_state_secret(), salt=_SALT)
 
 
-def create_oauth_state() -> str:
+def create_oauth_state(code_verifier: str) -> str:
     nonce = secrets.token_urlsafe(32)
     Session = create_session_factory()
     with Session() as session:
-        session.add(ShoppingOAuthState(nonce=nonce))
+        session.add(ShoppingOAuthState(nonce=nonce, code_verifier=code_verifier))
         session.commit()
     return _serializer().dumps({"purpose": "gmail-connect", "nonce": nonce})
 
 
-def validate_oauth_state(state: str, max_age_seconds: int = 600) -> None:
+def validate_oauth_state(state: str, max_age_seconds: int = 600) -> str:
     try:
         payload = _serializer().loads(state, max_age=max_age_seconds)
     except BadSignature as exc:
@@ -38,8 +38,12 @@ def validate_oauth_state(state: str, max_age_seconds: int = 600) -> None:
     Session = create_session_factory()
     with Session() as session:
         result = session.execute(
-            delete(ShoppingOAuthState).where(ShoppingOAuthState.nonce == nonce)
+            delete(ShoppingOAuthState)
+            .where(ShoppingOAuthState.nonce == nonce)
+            .returning(ShoppingOAuthState.code_verifier)
         )
+        code_verifier = result.scalar_one_or_none()
         session.commit()
-        if result.rowcount != 1:
+        if not code_verifier:
             raise ValueError("OAuth state has already been used or is unknown")
+        return code_verifier
