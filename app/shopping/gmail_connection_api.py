@@ -1,5 +1,6 @@
 import hmac
 import logging
+import re
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Header, HTTPException, Query
@@ -81,11 +82,26 @@ def gmail_callback(code: str = Query(min_length=1), state: str = Query(min_lengt
         )
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        # Log only the stage and exception class; never log exception text, tokens,
-        # OAuth codes, provider responses, or credential payloads.
+        # OAuth libraries expose a short protocol error code (for example,
+        # "invalid_grant"). Log only that code and a numeric HTTP status when
+        # available. Never log exception text, descriptions, URLs, codes, state,
+        # tokens, provider response bodies, or credential payloads.
+        provider_error = getattr(exc, "error", None)
+        if not isinstance(provider_error, str) or not re.fullmatch(
+            r"[A-Za-z0-9_.-]{1,64}", provider_error
+        ):
+            provider_error = "unavailable"
+        http_status = getattr(exc, "status_code", None)
+        if not isinstance(http_status, int):
+            response = getattr(exc, "response", None)
+            http_status = getattr(response, "status_code", None)
+        if not isinstance(http_status, int):
+            http_status = 0
         logger.error(
-            "Gmail callback failed at stage=%s exception_type=%s",
+            "Gmail callback failed at stage=%s exception_type=%s provider_error=%s http_status=%s",
             stage,
             type(exc).__name__,
+            provider_error,
+            http_status,
         )
         raise HTTPException(status_code=502, detail="Gmail connection could not be completed") from exc
