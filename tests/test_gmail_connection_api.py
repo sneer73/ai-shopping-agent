@@ -36,3 +36,19 @@ def test_gmail_authorize_returns_provider_url_only_after_key_check(monkeypatch):
     )
     assert response.status_code == 200
     assert response.json()["authorization_url"].startswith("https://accounts.google.com/")
+
+
+
+def test_gmail_status_requires_private_connect_key(monkeypatch):
+    monkeypatch.setattr("app.shopping.gmail_connection_api.get_connect_key", lambda: "private-key")
+    response = client.get("/api/connections/gmail/status")
+    assert response.status_code == 401
+
+
+def test_gmail_status_rejects_wrong_private_connect_key(monkeypatch):
+    monkeypatch.setattr("app.shopping.gmail_connection_api.get_connect_key", lambda: "private-key")
+    response = client.get(
+        "/api/connections/gmail/status",
+        headers={"X-Shopping-Connect-Key": "wrong-key"},
+    )
+    assert response.status_code == 401
