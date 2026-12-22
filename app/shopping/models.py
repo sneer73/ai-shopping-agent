@@ -128,3 +128,12 @@ class ShoppingImportRun(Base):
     messages_skipped: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     safe_error_code: Mapped[str | None] = mapped_column(String(64))
     source: Mapped[ShoppingSourceConnection] = relationship(back_populates="import_runs")
+
+
+class ShoppingOAuthState(Base):
+    __tablename__ = "shopping_oauth_states"
+
+    nonce: Mapped[str] = mapped_column(String(128), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
