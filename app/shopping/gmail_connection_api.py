@@ -43,6 +43,8 @@ def gmail_callback(code: str = Query(min_length=1), state: str = Query(min_lengt
                 )
             connection = ShoppingSourceConnection(
                 provider="gmail",
+                external_account_id=credential_payload["google_account_id"],
+                account_label=credential_payload["google_email"],
                 status="connected",
                 granted_scopes=credential_payload["scopes"],
                 connected_at=datetime.now(timezone.utc),
