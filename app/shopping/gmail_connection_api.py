@@ -5,6 +5,9 @@ import re
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Header, HTTPException, Query
+from google.auth.transport.requests import Request as GoogleAuthRequest
+from google.oauth2.credentials import Credentials
+import requests
 from sqlalchemy import select
 
 from app.db.session import create_session_factory
@@ -68,6 +71,81 @@ def gmail_connection_status(x_shopping_connect_key: str = Header(default="")):
             ),
             "credentials_reference_present": bool(connection.token_secret_ref),
         }
+
+
+@router.get("/test-read")
+def gmail_test_read_one_header(x_shopping_connect_key: str = Header(default="")):
+    """Verify Gmail access by reading headers of at most one message; store nothing."""
+    if not hmac.compare_digest(x_shopping_connect_key, get_connect_key()):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    Session = create_session_factory()
+    with Session() as session:
+        connection = session.scalar(
+            select(ShoppingSourceConnection).where(
+                ShoppingSourceConnection.provider == "gmail",
+                ShoppingSourceConnection.status == "connected",
+            )
+        )
+        if connection is None or not connection.token_secret_ref:
+            raise HTTPException(status_code=409, detail="Gmail is not connected")
+
+        secret_ref = connection.token_secret_ref
+        account = connection.account_label
+
+    try:
+        payload = GoogleSecretStore().get(secret_ref)
+        credentials = Credentials(
+            token=payload.get("token"),
+            refresh_token=payload["refresh_token"],
+            token_uri=payload["token_uri"],
+            client_id=payload["client_id"],
+            client_secret=payload["client_secret"],
+            scopes=payload.get("scopes"),
+        )
+        credentials.refresh(GoogleAuthRequest())
+
+        listing = requests.get(
+            "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+            headers={"Authorization": f"Bearer {credentials.token}"},
+            params={"maxResults": 1},
+            timeout=15,
+        )
+        listing.raise_for_status()
+        messages = listing.json().get("messages", [])
+        if not messages:
+            return {"status": "ok", "account": account, "message_found": False}
+
+        message = requests.get(
+            f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{messages[0]['id']}",
+            headers={"Authorization": f"Bearer {credentials.token}"},
+            params={
+                "format": "metadata",
+                "metadataHeaders": ["From", "Subject", "Date"],
+            },
+            timeout=15,
+        )
+        message.raise_for_status()
+        headers = {
+            item.get("name", "").lower(): item.get("value", "")
+            for item in message.json().get("payload", {}).get("headers", [])
+            if item.get("name", "").lower() in {"from", "subject", "date"}
+        }
+        return {
+            "status": "ok",
+            "account": account,
+            "message_found": True,
+            "headers": headers,
+        }
+    except Exception as exc:
+        logger.error(
+            "Gmail read-only test failed exception_type=%s",
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Gmail read-only test failed; check application logs",
+        ) from exc
 
 
 @router.get("/authorize")
