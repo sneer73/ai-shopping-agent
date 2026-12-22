@@ -1,9 +1,7 @@
 from fastapi import APIRouter
-
 from app.shopping.schemas import DEFAULT_SOURCES, ShoppingPolicy
 
 router = APIRouter(prefix="/api/shopping", tags=["shopping"])
-
 
 @router.get("/config", response_model=ShoppingPolicy)
 def shopping_config() -> ShoppingPolicy:

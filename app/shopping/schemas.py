@@ -2,9 +2,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from enum import StrEnum
 from typing import Literal
-
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, model_validator
-
 
 class ShoppingSource(StrEnum):
     ALLEGRO = "allegro"
@@ -14,9 +12,7 @@ class ShoppingSource(StrEnum):
     PRODUCER = "producer"
     OTHER = "other"
 
-
 DEFAULT_SOURCES = list(ShoppingSource)
-
 
 class ShoppingPolicy(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -25,21 +21,17 @@ class ShoppingPolicy(BaseModel):
     currency: Literal["PLN"] = "PLN"
     require_known_delivery_cost: bool = True
 
-
 class ShoppingRequestPreview(BaseModel):
     instruction: str = Field(min_length=3, max_length=2000)
     latest_delivery_date: date
     history_lookback_months: int | None = Field(default=24, ge=1, le=240)
-    sources: list[ShoppingSource] = Field(default_factory=lambda: list(DEFAULT_SOURCES)
-
-    )
+    sources: list[ShoppingSource] = Field(default_factory=lambda: list(DEFAULT_SOURCES))
 
     @model_validator(mode="after")
     def unique_sources(self):
         if len(self.sources) != len(set(self.sources)):
             raise ValueError("sources must be unique")
         return self
-
 
 class OfferPrice(BaseModel):
     item_price: Decimal = Field(ge=0)
@@ -53,13 +45,11 @@ class OfferPrice(BaseModel):
             return None
         return self.item_price + self.delivery_price + self.mandatory_fees
 
-
 class OfferEvidence(BaseModel):
     captured_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     declared_delivery_text: str | None = None
     declared_delivery_date: date | None = None
     delivery_source_url: HttpUrl | None = None
-
 
 class OfferCandidate(BaseModel):
     source: ShoppingSource

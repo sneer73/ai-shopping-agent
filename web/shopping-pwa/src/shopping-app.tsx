@@ -1,0 +1,197 @@
+import { useMemo, useState } from "react";
+import {
+  CalendarDays, Check, ChevronDown, Clock3, Mic, PackageCheck, Search, ShoppingBag, Sparkles, X,
+} from "lucide-react";
+
+type SourceId = "allegro" | "amazon" | "olx" | "zalando" | "producer" | "other";
+type Lookback = "24" | "all";
+const SOURCES: { id: SourceId; label: string; detail: string }[] = [
+  { id: "allegro", label: "Allegro", detail: "Marketplace" },
+  { id: "amazon", label: "Amazon", detail: "Marketplace" },
+  { id: "olx", label: "OLX", detail: "Ogłoszenia" },
+  { id: "zalando", label: "Zalando", detail: "Moda i obuwie" },
+  { id: "producer", label: "Sklepy producentów", detail: "Oficjalne sklepy" },
+  { id: "other", label: "Pozostałe sklepy", detail: "Inne źródła" },
+];
+
+function localDateString(date: Date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+type SpeechRecognitionResultEvent = Event & { results: { [index: number]: { [index: number]: { transcript: string } } } };
+type SpeechRecognitionErrorEvent = Event & { error: string };
+type BrowserSpeechRecognition = {
+  lang: string; interimResults: boolean; maxAlternatives: number;
+  onresult: ((event: SpeechRecognitionResultEvent) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null; start(): void; stop(): void;
+};
+type SpeechRecognitionConstructor = new () => BrowserSpeechRecognition;
+declare global {
+  interface Window { SpeechRecognition?: SpeechRecognitionConstructor; webkitSpeechRecognition?: SpeechRecognitionConstructor; }
+}
+
+export default function ShoppingApp() {
+  const today = useMemo(() => localDateString(new Date()), []);
+  const [instruction, setInstruction] = useState("");
+  const [deadline, setDeadline] = useState("");
+  const [lookback, setLookback] = useState<Lookback>("24");
+  const [selectedSources, setSelectedSources] = useState<SourceId[]>(SOURCES.map((source) => source.id));
+  const [listening, setListening] = useState(false);
+  const [voiceMessage, setVoiceMessage] = useState("");
+  const [error, setError] = useState("");
+  const [prepared, setPrepared] = useState(false);
+  const [recognition, setRecognition] = useState<BrowserSpeechRecognition | null>(null);
+
+  const toggleSource = (id: SourceId) => {
+    setSelectedSources((current) => current.includes(id) ? current.filter((source) => source !== id) : [...current, id]);
+    setPrepared(false);
+  };
+
+  const startVoiceInput = () => {
+    const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
+    if (!Recognition) {
+      setVoiceMessage("Ta przeglądarka nie obsługuje dyktowania. Możesz wpisać zapytanie ręcznie.");
+      return;
+    }
+    const nextRecognition = new Recognition();
+    nextRecognition.lang = "pl-PL";
+    nextRecognition.interimResults = false;
+    nextRecognition.maxAlternatives = 1;
+    nextRecognition.onresult = (event) => {
+      const transcript = event.results[0][0].transcript;
+      setInstruction((current) => current ? `${current} ${transcript}` : transcript);
+      setPrepared(false);
+      setVoiceMessage("Dodano tekst z dyktowania. Sprawdź go przed przygotowaniem zapytania.");
+    };
+    nextRecognition.onerror = (event) => {
+      setVoiceMessage(event.error === "not-allowed"
+        ? "Brak zgody na dostęp do mikrofonu. Włącz ją w ustawieniach przeglądarki."
+        : "Nie udało się rozpoznać mowy. Spróbuj ponownie lub wpisz tekst.");
+      setListening(false);
+    };
+    nextRecognition.onend = () => setListening(false);
+    setRecognition(nextRecognition);
+    setVoiceMessage("Mów teraz — po zakończeniu sprawdź rozpoznany tekst.");
+    setListening(true);
+    try { nextRecognition.start(); } catch {
+      setListening(false);
+      setVoiceMessage("Nie udało się uruchomić mikrofonu. Spróbuj ponownie.");
+    }
+  };
+
+  const prepareRequest = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError("");
+    if (instruction.trim().length < 3) { setError("Opisz, czego szukasz (co najmniej 3 znaki)."); return; }
+    if (!deadline) { setError("Wybierz najpóźniejszy akceptowalny termin dostawy."); return; }
+    if (selectedSources.length === 0) { setError("Wybierz przynajmniej jedno źródło ofert."); return; }
+    setPrepared(true);
+  };
+
+  const sourceNames = SOURCES.filter((source) => selectedSources.includes(source.id)).map((source) => source.label);
+
+  return (
+    <main className="app-shell">
+      <header className="topbar">
+        <a className="brand" href="./" aria-label="Shopping Agent — strona główna">
+          <span className="brand-mark"><ShoppingBag size={21} strokeWidth={2.2} /></span>
+          <span>shopping<span className="brand-light">agent</span></span>
+        </a>
+        <span className="beta-pill"><span /> WERSJA ROBOCZA</span>
+      </header>
+      <section className="intro">
+        <div className="eyebrow"><Sparkles size={14} /> TWÓJ ASYSTENT ZAKUPOWY</div>
+        <h1>Znajdź to,<br /><em>czego szukasz.</em></h1>
+        <p>Opisz produkt, wybierz źródła i określ termin dostawy. Resztą zajmie się Shopping Agent.</p>
+      </section>
+      <form className="search-card" onSubmit={prepareRequest}>
+        <div className="section-heading">
+          <span className="step-number">01</span>
+          <div><h2>Czego potrzebujesz?</h2><p>Podaj nazwę, model lub opisz swoje wymagania.</p></div>
+        </div>
+        <label className="field-label" htmlFor="shopping-instruction">Szukam</label>
+        <div className="prompt-wrap">
+          <textarea id="shopping-instruction" value={instruction}
+            onChange={(event) => { setInstruction(event.target.value); setPrepared(false); }}
+            placeholder="Np. słuchawki bezprzewodowe z redukcją szumów, do 700 zł…"
+            rows={4} maxLength={2000} />
+          <div className="prompt-footer">
+            <span>{instruction.length}/2000</span>
+            <button className={`voice-button ${listening ? "is-listening" : ""}`} type="button"
+              onClick={() => listening ? recognition?.stop() : startVoiceInput()}
+              aria-label={listening ? "Zakończ dyktowanie" : "Dyktuj zapytanie"}>
+              {listening ? <span className="voice-pulse" /> : <Mic size={17} />}
+              {listening ? "Nasłuchiwanie…" : "Dyktuj"}
+            </button>
+          </div>
+        </div>
+        {voiceMessage && <p className="helper-message" role="status">{voiceMessage}</p>}
+        <div className="form-divider" />
+        <div className="section-heading compact">
+          <span className="step-number">02</span>
+          <div><h2>Gdzie szukać?</h2><p>Możesz zaznaczyć kilka źródeł.</p></div>
+        </div>
+        <div className="source-grid">
+          {SOURCES.map((source) => {
+            const checked = selectedSources.includes(source.id);
+            return <button className={`source-option ${checked ? "selected" : ""}`} key={source.id}
+              type="button" aria-pressed={checked} onClick={() => toggleSource(source.id)}>
+              <span className="source-check">{checked && <Check size={13} strokeWidth={3} />}</span>
+              <span className="source-copy"><strong>{source.label}</strong><small>{source.detail}</small></span>
+            </button>;
+          })}
+        </div>
+        <div className="form-divider" />
+        <div className="section-heading compact">
+          <span className="step-number">03</span>
+          <div><h2>Historia zakupów</h2><p>Wykorzystaj wcześniejsze zakupy, by lepiej dopasować wyniki.</p></div>
+        </div>
+        <div className="history-options" role="radiogroup" aria-label="Zakres historii zakupów">
+          <button type="button" className={`history-option ${lookback === "24" ? "selected" : ""}`} role="radio"
+            aria-checked={lookback === "24"} onClick={() => { setLookback("24"); setPrepared(false); }}>
+            <span className="radio-dot" /><span><strong>Ostatnie 24 miesiące</strong><small>Ustawienie domyślne</small></span>
+          </button>
+          <button type="button" className={`history-option ${lookback === "all" ? "selected" : ""}`} role="radio"
+            aria-checked={lookback === "all"} onClick={() => { setLookback("all"); setPrepared(false); }}>
+            <span className="radio-dot" /><span><strong>Cała dostępna historia</strong><small>Bez ograniczenia czasu</small></span>
+          </button>
+        </div>
+        <div className="form-divider" />
+        <div className="section-heading compact">
+          <span className="step-number">04</span>
+          <div><h2>Termin dostawy</h2><p>Jaki jest najpóźniejszy akceptowalny termin?</p></div>
+        </div>
+        <label className="field-label" htmlFor="delivery-deadline">Dostarcz najpóźniej do</label>
+        <div className="date-wrap">
+          <CalendarDays size={19} />
+          <input id="delivery-deadline" type="date" min={today} value={deadline}
+            onChange={(event) => { setDeadline(event.target.value); setPrepared(false); }} required />
+          <ChevronDown className="date-chevron" size={16} />
+        </div>
+        <p className="date-note"><Clock3 size={14} /> Uwzględnimy oferty z dostawą w tym dniu lub wcześniej. Nie będziemy zgadywać daty na podstawie ogólnych opisów wysyłki.</p>
+        {error && <p className="error-message" role="alert"><X size={15} />{error}</p>}
+        <button className="submit-button" type="submit">Przygotuj zapytanie <Search size={18} /></button>
+      </form>
+      {prepared && <section className="prepared-card" aria-live="polite">
+        <div className="prepared-icon"><PackageCheck size={22} /></div>
+        <div className="prepared-content">
+          <h2>Zapytanie jest gotowe</h2>
+          <p>Sprawdź podsumowanie przed przejściem do wyszukiwania.</p>
+          <div className="summary-row"><span>Produkt</span><strong>{instruction}</strong></div>
+          <div className="summary-row"><span>Źródła</span><strong>{sourceNames.join(", ")}</strong></div>
+          <div className="summary-row"><span>Historia</span><strong>{lookback === "24" ? "24 miesiące" : "Cała dostępna"}</strong></div>
+          <div className="summary-row"><span>Termin</span><strong>{new Date(`${deadline}T12:00:00`).toLocaleDateString("pl-PL")}</strong></div>
+          <div className="notice"><strong>To jeszcze nie uruchamia wyszukiwania.</strong> W tej fazie działa formularz PWA. Podłączenie wyszukiwarki i źródeł ofert będzie kolejnym etapem.</div>
+        </div>
+      </section>}
+      <footer className="footer">
+        <span>SHOPPING AGENT <span className="footer-dot">·</span> PHASE 2A</span>
+        <span>Twoje zakupy. Twoje decyzje.</span>
+      </footer>
+    </main>
+  );
+}

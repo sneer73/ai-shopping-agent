@@ -11,9 +11,9 @@
 - Suggest Allegro Smart add-ons only when economically beneficial and explicitly accepted.
 
 ## Independent deployment
-This is a standalone FastAPI service with its own PWA, tests and runtime configuration. It has no dependency on the finance agent repository, its database, authentication middleware or migrations. Deploy as a separate Railway service with its own environment and data stores when those are introduced.
+This is a standalone FastAPI service with its own PWA, tests and runtime configuration. It has no dependency on the finance repository, its database, authentication middleware or migrations. Deploy as a separate Railway service with independent environment and data stores.
 
-The PWA is currently a frontend-only form and does not call protected endpoints. Do not put an API key in browser code. Before connecting user-specific data, implement short-lived user-scoped sessions/OAuth or secure same-site cookies and a server-side authorization model.
+The PWA currently validates and summarizes a request locally; it does not call protected endpoints. Do not put an API key in browser code. Before connecting user-specific data, implement short-lived user-scoped sessions/OAuth or secure same-site cookies and server-side authorization.
 
 ## Source adapters
 - Allegro: use official API capabilities; verify buyer order-history access separately.
@@ -36,7 +36,7 @@ The PWA is currently a frontend-only form and does not call protected endpoints.
 Each offer carries source, product match/confidence, seller, URL, item price, delivery price, mandatory fees, currency, total landed cost, availability, declared delivery wording/date, capture time and provenance. Missing delivery date or cost must remain unknown and cannot qualify as an eligible winner.
 
 ## Delivery plan
-1. Foundation — done: typed request/offer contracts, protected-independent read-only config, PWA shell and validation.
+1. Foundation — typed request/offer contracts, independent read-only config, PWA shell and validation.
 2. Purchase history — Gmail after authorization and supported Allegro access, import audit/cursors, deduplication and 24-month/all-history setting.
 3. Offer research — adapters with evidence-backed normalized offers.
 4. Smart suggestions — current eligibility checks and user-approved add-ons.
