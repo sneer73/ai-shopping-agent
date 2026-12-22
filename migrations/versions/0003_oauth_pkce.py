@@ -9,9 +9,12 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # Pending pre-PKCE states cannot complete safely; expire them before
+    # making the verifier mandatory for all newly issued states.
+    op.execute("DELETE FROM shopping_oauth_states")
     op.add_column(
         "shopping_oauth_states",
-        sa.Column("code_verifier", sa.String(length=128), nullable=True),
+        sa.Column("code_verifier", sa.String(length=128), nullable=False),
     )
 
 
