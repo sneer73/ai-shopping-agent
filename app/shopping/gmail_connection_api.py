@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import logging
 import re
@@ -9,7 +10,7 @@ from sqlalchemy import select
 from app.db.session import create_session_factory
 from app.shopping.gmail_oauth import build_authorization_url, exchange_authorization_code
 from app.shopping.models import ShoppingSourceConnection
-from app.shopping.oauth_config import get_connect_key
+from app.shopping.oauth_config import get_connect_key, get_google_client_config
 from app.shopping.secret_store import GoogleSecretStore
 
 logger = logging.getLogger(__name__)
@@ -17,11 +18,30 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/connections/gmail", tags=["gmail-connection"])
 
 
+def _log_oauth_config_fingerprint(event: str) -> None:
+    """Log comparable, non-reversible OAuth config diagnostics without secrets."""
+    config = get_google_client_config()["web"]
+    client_id = config["client_id"]
+    client_secret = config["client_secret"]
+    redirect_uri = config["redirect_uris"][0]
+    secret_fingerprint = hashlib.sha256(client_secret.encode("utf-8")).hexdigest()[:12]
+    logger.info(
+        "Gmail OAuth config event=%s client_id_suffix=%s client_secret_length=%s "
+        "client_secret_fingerprint=%s redirect_uri=%s",
+        event,
+        client_id[-8:],
+        len(client_secret),
+        secret_fingerprint,
+        redirect_uri,
+    )
+
+
 @router.get("/authorize")
 def authorize_gmail(x_shopping_connect_key: str = Header(default="")):
     try:
         if not hmac.compare_digest(x_shopping_connect_key, get_connect_key()):
             raise HTTPException(status_code=401, detail="Unauthorized")
+        _log_oauth_config_fingerprint("authorize")
         return {"authorization_url": build_authorization_url()}
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -31,6 +51,7 @@ def authorize_gmail(x_shopping_connect_key: str = Header(default="")):
 def gmail_callback(code: str = Query(min_length=1), state: str = Query(min_length=1)):
     stage = "oauth_exchange_and_identity"
     try:
+        _log_oauth_config_fingerprint("callback")
         credential_payload = exchange_authorization_code(code, state)
 
         stage = "secret_store_initialization"
