@@ -27,14 +27,30 @@ def _log_oauth_step_failure(step: str, exc: Exception) -> None:
     if not isinstance(description, str):
         description = ""
     description = re.sub(r"[^A-Za-z0-9 _.,:;()/-]", "", description)[:160]
+
+    # Warning instances can be raised by oauthlib when warnings are configured
+    # as errors. Log only a short, sanitized message; never expose URLs,
+    # authorization codes, state values, tokens, or credential material.
+    warning_message = ""
+    if isinstance(exc, Warning):
+        warning_message = str(exc)
+        warning_message = re.sub(r"https?://[^\\s]+", "[url]", warning_message)
+        warning_message = re.sub(
+            r"(?i)\\b(code|state|access_token|refresh_token|client_secret|authorization)\\s*[:=]\\s*[^,\\s;]+",
+            r"\\1=[redacted]",
+            warning_message,
+        )
+        warning_message = re.sub(r"[^A-Za-z0-9 _.,:;()/-]", "", warning_message)[:160]
+
     logger.error(
         "Gmail OAuth step failed step=%s exception_type=%s provider_error=%s "
-        "http_status=%s provider_description=%s",
+        "http_status=%s provider_description=%s warning_message=%s",
         step,
         type(exc).__name__,
         provider_error,
         http_status,
         description or "unavailable",
+        warning_message or "unavailable",
     )
 
 
