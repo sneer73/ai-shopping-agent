@@ -25,7 +25,7 @@ def _log_oauth_config_fingerprint(event: str) -> None:
     client_secret = config["client_secret"]
     redirect_uri = config["redirect_uris"][0]
     secret_fingerprint = hashlib.sha256(client_secret.encode("utf-8")).hexdigest()[:12]
-    logger.info(
+    logger.warning(
         "Gmail OAuth config event=%s client_id_suffix=%s client_secret_length=%s "
         "client_secret_fingerprint=%s redirect_uri=%s",
         event,
