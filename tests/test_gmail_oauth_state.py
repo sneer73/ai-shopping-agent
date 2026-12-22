@@ -5,8 +5,11 @@ from app.shopping import oauth_state
 
 
 class FakeResult:
-    def __init__(self, rowcount):
-        self.rowcount = rowcount
+    def __init__(self, code_verifier):
+        self.code_verifier = code_verifier
+
+    def scalar_one_or_none(self):
+        return self.code_verifier
 
 
 class FakeSession:
@@ -28,18 +31,19 @@ class FakeSession:
 
     def execute(self, statement):
         if self.consumed:
-            return FakeResult(0)
+            return FakeResult(None)
         self.consumed = True
-        return FakeResult(1)
+        return FakeResult(self.added[0].code_verifier)
 
 
 def test_oauth_state_is_one_time(monkeypatch):
     monkeypatch.setattr(oauth_state, "get_oauth_state_secret", lambda: "test-secret")
     fake = FakeSession(False)
     monkeypatch.setattr(oauth_state, "create_session_factory", lambda: lambda: fake)
-    state = oauth_state.create_oauth_state()
+    state = oauth_state.create_oauth_state("test-code-verifier")
     assert len(fake.added) == 1
-    assert oauth_state.validate_oauth_state(state) is None
+    assert fake.added[0].code_verifier == "test-code-verifier"
+    assert oauth_state.validate_oauth_state(state) == "test-code-verifier"
     with pytest.raises(ValueError, match="already been used"):
         oauth_state.validate_oauth_state(state)
 
