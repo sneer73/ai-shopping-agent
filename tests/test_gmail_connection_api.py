@@ -74,3 +74,34 @@ def test_gmail_import_preview_rejects_wrong_private_connect_key(monkeypatch):
         headers={"X-Shopping-Connect-Key": "wrong-key"},
     )
     assert response.status_code == 401
+
+
+
+def test_allegro_preview_classifier_keeps_purchase_and_shipping_evidence():
+    from app.shopping.gmail_connection_api import _classify_purchase_message
+
+    assert _classify_purchase_message(
+        "Allegro <powiadomienia@allegro.pl>",
+        "Kupiłeś i zapłaciłeś: Lusterko rowerowe Zefal",
+    ) == "order_confirmation"
+    assert _classify_purchase_message(
+        "Allegro <powiadomienia@allegro.pl>",
+        "Przesyłka w drodze! Zawiera produkt Lusterko rowerowe",
+    ) == "shipping_update"
+
+
+def test_allegro_preview_classifier_excludes_non_purchase_messages():
+    from app.shopping.gmail_connection_api import _classify_purchase_message
+
+    assert _classify_purchase_message(
+        "Allegro <powiadomienia@allegro.pl>",
+        "Rozpocząłeś proces zmiany adresu e-mail w Allegro.",
+    ) is None
+    assert _classify_purchase_message(
+        "Allegro <powiadomienia@allegro.pl>",
+        "Masz nową wiadomość od użytkownika w Centrum Wiadomości",
+    ) is None
+    assert _classify_purchase_message(
+        "Allegro <powiadomienia@allegro.pl>",
+        "Twoja płatność się nie udała. Nie opłaciłeś produktu.",
+    ) is None
