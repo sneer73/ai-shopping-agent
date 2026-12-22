@@ -268,7 +268,7 @@ def gmail_import_preview(
     x_shopping_connect_key: str = Header(default=""),
     limit: int = Query(default=25, ge=1, le=25),
 ):
-    """Preview likely purchase-related Gmail headers from the last 24 months; never persist data."""
+    """Preview Allegro Gmail headers from the last 24 months, including archived mail; never persist data."""
     if not hmac.compare_digest(x_shopping_connect_key, get_connect_key()):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
@@ -301,11 +301,9 @@ def gmail_import_preview(
 
         cutoff = datetime.now(timezone.utc) - timedelta(days=730)
         gmail_after = cutoff.strftime("%Y/%m/%d")
-        query = (
-            f"after:{gmail_after} "
-            '{order OR ordered OR confirmation OR receipt OR invoice OR payment OR shipped OR delivery OR refund OR return '
-            '"zamówienie" OR "faktura" OR "potwierdzenie" OR "wysłano" OR "zwrot"}'
-        )
+        # Search all Gmail mail (including archived messages), restricted to Allegro.
+        # Do not add in:inbox: archived purchase emails are important for this user.
+        query = f"after:{gmail_after} from:allegro.pl"
         listing = requests.get(
             "https://gmail.googleapis.com/gmail/v1/users/me/messages",
             headers={"Authorization": f"Bearer {credentials.token}"},
