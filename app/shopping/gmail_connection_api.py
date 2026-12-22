@@ -36,6 +36,38 @@ def _log_oauth_config_fingerprint(event: str) -> None:
     )
 
 
+@router.get("/status")
+def gmail_connection_status():
+    """Return safe Gmail connection metadata without exposing credential material."""
+    Session = create_session_factory()
+    with Session() as session:
+        connection = session.scalar(
+            select(ShoppingSourceConnection).where(
+                ShoppingSourceConnection.provider == "gmail",
+                ShoppingSourceConnection.status == "connected",
+            )
+        )
+        if connection is None:
+            return {"status": "not_connected"}
+
+        return {
+            "status": connection.status,
+            "account": connection.account_label,
+            "granted_scopes": connection.granted_scopes,
+            "connected_at": (
+                connection.connected_at.isoformat()
+                if connection.connected_at is not None
+                else None
+            ),
+            "last_synced_at": (
+                connection.last_synced_at.isoformat()
+                if connection.last_synced_at is not None
+                else None
+            ),
+            "credentials_reference_present": bool(connection.token_secret_ref),
+        }
+
+
 @router.get("/authorize")
 def authorize_gmail(x_shopping_connect_key: str = Header(default="")):
     try:
