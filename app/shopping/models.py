@@ -134,6 +134,7 @@ class ShoppingOAuthState(Base):
     __tablename__ = "shopping_oauth_states"
 
     nonce: Mapped[str] = mapped_column(String(128), primary_key=True)
+    code_verifier: Mapped[str] = mapped_column(String(128), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
