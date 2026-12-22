@@ -12,6 +12,10 @@ def get_oauth_state_secret() -> str:
     return required_env("GMAIL_OAUTH_STATE_SECRET")
 
 
+def get_connect_key() -> str:
+    return required_env("GMAIL_CONNECT_KEY")
+
+
 def get_google_client_config() -> dict:
     return {
         "web": {
