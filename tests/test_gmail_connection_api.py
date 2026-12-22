@@ -23,6 +23,10 @@ def test_gmail_authorize_rejects_wrong_private_connect_key(monkeypatch):
 def test_gmail_authorize_returns_provider_url_only_after_key_check(monkeypatch):
     monkeypatch.setattr("app.shopping.gmail_connection_api.get_connect_key", lambda: "private-key")
     monkeypatch.setattr(
+        "app.shopping.gmail_connection_api._log_oauth_config_fingerprint",
+        lambda event: None,
+    )
+    monkeypatch.setattr(
         "app.shopping.gmail_connection_api.build_authorization_url",
         lambda: "https://accounts.google.com/o/oauth2/auth?example=1",
     )
