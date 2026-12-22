@@ -45,6 +45,11 @@ class GoogleSecretStore:
         )
         return version.name
 
+    def get(self, version_name: str) -> dict:
+        """Read and decode one stored credential version."""
+        response = self.client.access_secret_version(request={"name": version_name})
+        return json.loads(response.payload.data.decode("utf-8"))
+
     def delete(self, version_name: str) -> None:
         # Revocation/deletion is handled by a dedicated disconnect workflow.
         # This method intentionally destroys only a specific version.
