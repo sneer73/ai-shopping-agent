@@ -1,0 +1,37 @@
+name: Generate PWA lockfile
+
+on:
+  pull_request:
+    paths:
+      - "web/shopping-pwa/package.json"
+      - ".github/workflows/generate-pwa-lockfile.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  lockfile:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.ref }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - name: Generate lockfile
+        working-directory: web/shopping-pwa
+        run: npm install --package-lock-only --ignore-scripts
+      - name: Commit lockfile
+        run: |
+          if git diff --quiet -- web/shopping-pwa/package-lock.json; then
+            echo "Lockfile is already current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/shopping-pwa/package-lock.json
+          git commit -m "chore(shopping-pwa): add npm lockfile"
+          git push
