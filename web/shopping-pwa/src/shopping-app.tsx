@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   CalendarDays, Check, ChevronDown, Clock3, Mic, PackageCheck, Search, ShoppingBag, Sparkles, X,
 } from "lucide-react";
@@ -44,7 +44,7 @@ export default function ShoppingApp() {
   const [voiceMessage, setVoiceMessage] = useState("");
   const [error, setError] = useState("");
   const [prepared, setPrepared] = useState(false);
-  const [recognition, setRecognition] = useState<BrowserSpeechRecognition | null>(null);
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
 
   const toggleSource = (id: SourceId) => {
     setSelectedSources((current) => current.includes(id) ? current.filter((source) => source !== id) : [...current, id]);
@@ -74,7 +74,7 @@ export default function ShoppingApp() {
       setListening(false);
     };
     nextRecognition.onend = () => setListening(false);
-    setRecognition(nextRecognition);
+    recognitionRef.current = nextRecognition;
     setVoiceMessage("Mów teraz — po zakończeniu sprawdź rozpoznany tekst.");
     setListening(true);
     try { nextRecognition.start(); } catch {
@@ -122,7 +122,7 @@ export default function ShoppingApp() {
           <div className="prompt-footer">
             <span>{instruction.length}/2000</span>
             <button className={`voice-button ${listening ? "is-listening" : ""}`} type="button"
-              onClick={() => listening ? recognition?.stop() : startVoiceInput()}
+              onClick={() => listening ? recognitionRef.current?.stop() : startVoiceInput()}
               aria-label={listening ? "Zakończ dyktowanie" : "Dyktuj zapytanie"}>
               {listening ? <span className="voice-pulse" /> : <Mic size={17} />}
               {listening ? "Nasłuchiwanie…" : "Dyktuj"}
