@@ -935,9 +935,108 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/connections/gmail", tags=["gmail-connection"])
 
 # Register the preview route on the router exported by this module.
+
+
+def gmail_forwarded_payment_preview(x_shopping_connect_key: str = Header(default="")):
+    """One-off, read-only preview of forwarded Allegro payment emails."""
+    if not hmac.compare_digest(x_shopping_connect_key, get_connect_key()):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    Session = create_session_factory()
+    with Session() as session:
+        connection = session.scalar(
+            select(ShoppingSourceConnection).where(
+                ShoppingSourceConnection.provider == "gmail",
+                ShoppingSourceConnection.status == "connected",
+            )
+        )
+        if connection is None or not connection.token_secret_ref:
+            raise HTTPException(status_code=409, detail="Gmail is not connected")
+        secret_ref = connection.token_secret_ref
+        account = connection.account_label
+
+    try:
+        payload = GoogleSecretStore().get(secret_ref)
+        credentials = Credentials(
+            token=payload.get("token"),
+            refresh_token=payload["refresh_token"],
+            token_uri=payload["token_uri"],
+            client_id=payload["client_id"],
+            client_secret=payload["client_secret"],
+            scopes=payload.get("scopes"),
+        )
+        credentials.refresh(GoogleAuthRequest())
+
+        from datetime import timedelta
+
+        cutoff = datetime.now(timezone.utc) - timedelta(days=730)
+        gmail_after = cutoff.strftime("%Y/%m/%d")
+        query = f'after:{gmail_after} {subject:"zapłaciłeś" subject:"zaplaciles"}'
+        listing = requests.get(
+            "https://gmail.googleapis.com/gmail/v1/users/me/messages",
+            headers={"Authorization": f"Bearer {credentials.token}"},
+            params={"q": query, "maxResults": 100},
+            timeout=20,
+        )
+        listing.raise_for_status()
+        listing_data = listing.json()
+
+        messages = []
+        for message_ref in listing_data.get("messages", []):
+            message_id = message_ref["id"]
+            full = requests.get(
+                f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{message_id}",
+                headers={"Authorization": f"Bearer {credentials.token}"},
+                params={"format": "full"},
+                timeout=20,
+            )
+            full.raise_for_status()
+            message = full.json()
+            headers = {
+                item.get("name", "").lower(): item.get("value", "")
+                for item in message.get("payload", {}).get("headers", [])
+                if item.get("name", "").lower() in {"from", "subject", "date"}
+            }
+            subject = headers.get("subject", "")
+            subject_folded = subject.casefold()
+            if "zapłaciłeś" not in subject_folded and "zaplaciles" not in subject_folded:
+                continue
+            extracted = _extract_gmail_content(message.get("payload", {}))
+            messages.append({
+                "message_id": message_id,
+                "date": headers.get("date"),
+                "from": headers.get("from", ""),
+                "subject": subject,
+                "body_text": extracted.get("body_text", ""),
+                "structured_data": extracted.get("structured_data", []),
+            })
+
+        return {
+            "status": "preview_only",
+            "account": account,
+            "lookback_days": 730,
+            "messages_found": len(messages),
+            "messages": messages,
+            "has_more": bool(listing_data.get("nextPageToken")),
+            "next_page_token": listing_data.get("nextPageToken"),
+            "persisted": False,
+            "database_writes": False,
+            "note": "One-off forwarded-payment preview; message bodies are read but nothing is imported or stored.",
+        }
+    except Exception as exc:
+        logger.error(
+            "Forwarded payment preview failed exception_type=%s",
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Forwarded payment preview failed; check application logs",
+        ) from exc
+
+
 router.add_api_route("/preview", gmail_import_preview, methods=["GET"])
 router.add_api_route("/import-dry-run", gmail_import_dry_run, methods=["GET"])
-router.add_api_route("/import", gmail_import_execute, methods=["POST"])
+router.add_api_route("/import", gmail_import_execute, methods=["POST"])\nrouter.add_api_route("/forwarded-payment-preview", gmail_forwarded_payment_preview, methods=["GET"])
 
 
 def _log_oauth_config_fingerprint(event: str) -> None:
