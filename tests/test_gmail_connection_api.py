@@ -211,6 +211,111 @@ def test_allegro_order_normalization_separates_unallocated_order_amount():
     assert normalized[0]["unallocated_amount"] == "9.99"
 
 
+def test_forwarded_allegro_plain_text_normalization_extracts_date_product_and_order_id():
+    from app.shopping.gmail_connection_api import _normalize_allegro_orders
+
+    message = {
+        "message_id": "forwarded-message-1",
+        "structured_data": [],
+        "body_text": """
+------- Forwarded Message -------
+Data: wtorek, 17 lutego 2026 10:42 PM
+> Twój zakup: opłacony
+> z dnia 17 lutego 2026, 22:41
+> od Perfumeria-pl
+> [LANVIN L'Homme EDT 100ml](https://allegro.pl/oferta/lanvin-edt-100ml-17700452530)
+> [(17700452530)](https://allegro.pl/oferta/lanvin-edt-100ml-17700452530)\\t82,67 zł
+> Metoda dostawy
+> [Przejdź do Szczegółów zakupu](https://allegro.pl/moje-allegro/zakupy/kupione/5c36d7c0-0c49-11f1-ab88-1f99195857d3)
+""",
+    }
+
+    normalized = _normalize_allegro_orders([message])
+
+    assert len(normalized) == 1
+    assert normalized[0]["order_number"] == "5c36d7c0-0c49-11f1-ab88-1f99195857d3"
+    assert normalized[0]["order_date"] == "17.02.2026, 22:41"
+    assert normalized[0]["seller"] == "Perfumeria-pl"
+    assert normalized[0]["total"] == "82.67"
+    assert normalized[0]["products_subtotal"] == "82.67"
+    assert normalized[0]["unallocated_amount"] == "0.00"
+    assert normalized[0]["products"] == [{
+        "name": "LANVIN L'Homme EDT 100ml",
+        "quantity": "1",
+        "unit_price": "82.67",
+        "currency": "PLN",
+        "product_url": "https://allegro.pl/oferta/lanvin-edt-100ml-17700452530",
+    }]
+
+
+def test_forwarded_allegro_plain_text_normalization_handles_multiple_products_and_quantities():
+    from app.shopping.gmail_connection_api import _normalize_allegro_orders
+
+    message = {
+        "message_id": "forwarded-message-2",
+        "structured_data": [],
+        "body_text": """
+> z dnia 2 marca 2026, 17:03
+> od ewarzywkopl
+> [Jabłka Szara Reneta 1 kg](https://allegro.pl/oferta/jablka-18118075590)
+> [(18118075590)](https://allegro.pl/oferta/jablka-18118075590)\\t13,80 zł
+> 2 × 6,90 zł
+> [Granat świeży 1 sztuka](https://allegro.pl/oferta/granat-18325325516)
+> [(18325325516)](https://allegro.pl/oferta/granat-18325325516)\\t8,40 zł
+> Metoda dostawy
+> [Przejdź do Szczegółów zakupu](https://allegro.pl/moje-allegro/zakupy/kupione/40644070-1651-11f1-bd21-9f385f07fe32)
+""",
+    }
+
+    normalized = _normalize_allegro_orders([message])
+
+    assert len(normalized) == 1
+    assert len(normalized[0]["products"]) == 2
+    assert normalized[0]["products"][0]["quantity"] == "2"
+    assert normalized[0]["products"][0]["unit_price"] == "6.90"
+    assert normalized[0]["products_subtotal"] == "22.20"
+    assert normalized[0]["total"] == "22.20"
+
+
+def test_forwarded_allegro_plain_text_normalization_splits_multiple_sellers_into_orders():
+    from app.shopping.gmail_connection_api import _normalize_allegro_orders
+
+    message = {
+        "message_id": "forwarded-message-3",
+        "structured_data": [],
+        "body_text": """
+> z dnia 18 sierpnia 2026, 13:10
+> od Smaki_Portugalii
+> [Sardynki Ramirez 125g](https://allegro.pl/oferta/ramirez-18224918734)
+> [(18224918734)](https://allegro.pl/oferta/ramirez-18224918734)\\t76,45 zł
+> 5 × 15,29 zł
+> Metoda dostawy
+> [Przejdź do Szczegółów zakupu](https://allegro.pl/moje-allegro/zakupy/kupione/75444730-9af5-11f1-9a3a-432d86b78f0e)
+> 76,45 zł
+> od ZlotaRybka-sklep
+> [Sardynki w oliwie 120g](https://allegro.pl/oferta/sardynki-17666051765)
+> [(17666051765)](https://allegro.pl/oferta/sardynki-17666051765)\\t87,00 zł
+> 6 × 14,50 zł
+> [Sardynki Ramirez 125g](https://allegro.pl/oferta/ramirez-18502715164)
+> [(18502715164)](https://allegro.pl/oferta/ramirez-18502715164)\\t71,82 zł
+> 6 × 11,97 zł
+> Metoda dostawy
+> [Przejdź do Szczegółów zakupu](https://allegro.pl/moje-allegro/zakupy/kupione/75444731-9af5-11f1-9a3a-432d86b78f0e)
+""",
+    }
+
+    normalized = _normalize_allegro_orders([message])
+
+    assert len(normalized) == 2
+    by_seller = {order["seller"]: order for order in normalized}
+    assert by_seller["Smaki_Portugalii"]["order_number"] == "75444730-9af5-11f1-9a3a-432d86b78f0e"
+    assert by_seller["Smaki_Portugalii"]["products_subtotal"] == "76.45"
+    assert by_seller["Smaki_Portugalii"]["products"][0]["quantity"] == "5"
+    assert by_seller["ZlotaRybka-sklep"]["order_number"] == "75444731-9af5-11f1-9a3a-432d86b78f0e"
+    assert by_seller["ZlotaRybka-sklep"]["products_subtotal"] == "158.82"
+    assert len(by_seller["ZlotaRybka-sklep"]["products"]) == 2
+
+
 def test_gmail_import_execute_requires_private_connect_key(monkeypatch):
     monkeypatch.setattr("app.shopping.gmail_connection_api.get_connect_key", lambda: "private-key")
     response = client.post("/api/connections/gmail/import")
