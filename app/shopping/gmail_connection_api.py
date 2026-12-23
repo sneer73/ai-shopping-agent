@@ -275,10 +275,54 @@ def _classify_purchase_message(sender: str, subject: str) -> str | None:
     return None
 
 
-def _extract_gmail_text(payload: dict) -> str:
-    """Extract readable text from a Gmail MIME payload without storing it."""
-    plain_parts = []
-    html_parts = []
+class _ReadableEmailHTMLParser(HTMLParser):
+    """Extract visible HTML text and schema.org JSON-LD, ignoring CSS and scripts."""
+
+    BLOCK_TAGS = {
+        "br", "p", "div", "tr", "td", "th", "li", "table", "h1", "h2",
+        "h3", "h4", "section", "article",
+    }
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.text_parts: list[str] = []
+        self.jsonld_parts: list[str] = []
+        self._ignored_depth = 0
+        self._jsonld_depth = 0
+        self._current_jsonld: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if tag in {"style", "script"}:
+            if tag == "script" and "ld+json" in (attributes.get("type") or "").lower():
+                self._jsonld_depth = 1
+                self._current_jsonld = []
+            else:
+                self._ignored_depth += 1
+        elif not self._ignored_depth and tag in self.BLOCK_TAGS:
+            self.text_parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "script" and self._jsonld_depth:
+            self.jsonld_parts.append("".join(self._current_jsonld))
+            self._current_jsonld = []
+            self._jsonld_depth = 0
+        elif tag in {"style", "script"} and self._ignored_depth:
+            self._ignored_depth -= 1
+        elif not self._ignored_depth and tag in self.BLOCK_TAGS:
+            self.text_parts.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        if self._jsonld_depth:
+            self._current_jsonld.append(data)
+        elif not self._ignored_depth:
+            self.text_parts.append(data)
+
+
+def _extract_gmail_content(payload: dict) -> dict:
+    """Extract readable text and schema.org JSON-LD from a Gmail MIME payload."""
+    plain_parts: list[str] = []
+    html_parts: list[str] = []
 
     def walk(part: dict) -> None:
         mime = part.get("mimeType", "")
@@ -292,20 +336,33 @@ def _extract_gmail_text(payload: dict) -> str:
                     plain_parts.append(decoded)
                 elif mime == "text/html":
                     html_parts.append(decoded)
-            except Exception:
+            except (ValueError, UnicodeError):
                 pass
         for child in part.get("parts", []) or []:
             walk(child)
 
     walk(payload)
-    if plain_parts:
-        text = "\\n".join(plain_parts)
-    elif html_parts:
-        text = re.sub(r"<[^>]+>", " ", "\\n".join(html_parts))
-        text = html.unescape(text)
+    structured_data = []
+    if html_parts:
+        parser = _ReadableEmailHTMLParser()
+        parser.feed("\\n".join(html_parts))
+        visible_text = " ".join(parser.text_parts)
+        for raw_json in parser.jsonld_parts:
+            try:
+                parsed = json.loads(raw_json)
+                structured_data.append(parsed)
+            except (json.JSONDecodeError, TypeError):
+                continue
     else:
-        text = ""
-    return re.sub(r"[ \\t]+", " ", text).strip()[:8000]
+        visible_text = ""
+
+    text = "\\n".join(plain_parts) if plain_parts else visible_text
+    text = html.unescape(text)
+    text = re.sub(r"\\s+", " ", text).strip()
+    return {
+        "body_text": text[:8000],
+        "structured_data": structured_data[:10],
+    }
 
 
 @router.get("/preview")
@@ -402,7 +459,7 @@ def gmail_import_preview(
                     timeout=20,
                 )
                 full.raise_for_status()
-                item["body_text"] = _extract_gmail_text(full.json().get("payload", {}))
+                item.update(_extract_gmail_content(full.json().get("payload", {})))
                 bodies_read += 1
             results.append(item)
 
