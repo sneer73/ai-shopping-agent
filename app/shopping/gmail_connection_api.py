@@ -1,3 +1,22 @@
+import hmac
+import logging
+import re
+from datetime import datetime, timezone
+from html.parser import HTMLParser
+
+from fastapi import APIRouter, Header, HTTPException, Query
+from google.auth.transport.requests import Request as GoogleAuthRequest
+from google.oauth2.credentials import Credentials
+import requests
+from sqlalchemy import select
+
+from app.db.session import create_session_factory
+from app.shopping.gmail_oauth import build_authorization_url, exchange_authorization_code
+from app.shopping.models import ShoppingSourceConnection
+from app.shopping.oauth_config import get_connect_key, get_google_client_config
+from app.shopping.secret_store import GoogleSecretStore
+
+
 import hashlib
 import base64
 import html
@@ -134,24 +153,6 @@ def gmail_import_dry_run(x_shopping_connect_key: str = Header(default="")):
                 "to delivery or another cost."
             ),
         }
-
-import hmac
-import logging
-import re
-from datetime import datetime, timezone
-from html.parser import HTMLParser
-
-from fastapi import APIRouter, Header, HTTPException, Query
-from google.auth.transport.requests import Request as GoogleAuthRequest
-from google.oauth2.credentials import Credentials
-import requests
-from sqlalchemy import select
-
-from app.db.session import create_session_factory
-from app.shopping.gmail_oauth import build_authorization_url, exchange_authorization_code
-from app.shopping.models import ShoppingSourceConnection
-from app.shopping.oauth_config import get_connect_key, get_google_client_config
-from app.shopping.secret_store import GoogleSecretStore
 
 logger = logging.getLogger(__name__)
 
