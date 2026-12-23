@@ -101,3 +101,18 @@ button { cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+
+.topbar-actions { display: flex; align-items: center; justify-content: flex-end; gap: 9px; flex-wrap: wrap; }
+.auth-status { color: #78817b; font-size: 10px; }
+.auth-status.signed-in { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #42604c; font-weight: 600; }
+.auth-button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 7px 11px; border: 1px solid var(--green); border-radius: 8px; color: white; background: var(--green); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.auth-button:hover { background: #294438; }
+.auth-button.secondary { color: #41594b; border-color: #dce4dc; background: white; }
+.auth-button.secondary:hover { background: #f4f7f3; }
+.auth-message { margin: 12px 0 0; color: #65796a; font-size: 11px; text-align: right; }
+@media (max-width: 540px) {
+  .topbar-actions { gap: 6px; }
+  .topbar-actions .beta-pill { font-size: 8px; padding: 6px 8px; }
+  .auth-status.signed-in { max-width: 120px; }
+}
