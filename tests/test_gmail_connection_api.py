@@ -213,6 +213,8 @@ def test_gmail_import_execute_rejects_wrong_private_connect_key(monkeypatch):
     assert response.status_code == 401
 
 def test_gmail_router_registers_each_endpoint_exactly_once():
+    from app.shopping.gmail_connection_api import router as gmail_router
+
     expected_paths = [
         "/api/connections/gmail/status",
         "/api/connections/gmail/test-read",
@@ -224,11 +226,22 @@ def test_gmail_router_registers_each_endpoint_exactly_once():
         "/api/connections/gmail/forwarded-payment-preview",
     ]
 
-    registered_paths = [route.path for route in app.routes if hasattr(route, "path")]
-
+    # Inspect the source APIRouter to detect duplicate declarations. FastAPI's
+    # app.routes may contain lazy included-router wrappers rather than each
+    # expanded route, depending on the FastAPI version.
+    router_paths = [
+        f"{gmail_router.prefix}{route.path}"
+        for route in gmail_router.routes
+        if hasattr(route, "path")
+    ]
     for path in expected_paths:
-        assert registered_paths.count(path) == 1, (
-            f"Expected exactly one registration for {path}, "
-            f"found {registered_paths.count(path)}"
+        assert router_paths.count(path) == 1, (
+            f"Expected exactly one Gmail router declaration for {path}, "
+            f"found {router_paths.count(path)}"
         )
+
+    # Also verify that the router is included in the actual application schema.
+    openapi_paths = app.openapi()["paths"]
+    for path in expected_paths:
+        assert path in openapi_paths, f"{path} is missing from the application OpenAPI schema"
 
