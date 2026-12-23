@@ -724,25 +724,6 @@ def gmail_import_preview(
             detail="Gmail preview failed; check application logs",
         ) from exc
 
-import hmac
-import logging
-import re
-from datetime import datetime, timezone
-
-from fastapi import APIRouter, Header, HTTPException, Query
-from google.auth.transport.requests import Request as GoogleAuthRequest
-from google.oauth2.credentials import Credentials
-import requests
-from sqlalchemy import select
-
-from app.db.session import create_session_factory
-from app.shopping.gmail_oauth import build_authorization_url, exchange_authorization_code
-from app.shopping.models import ShoppingSourceConnection
-from app.shopping.oauth_config import get_connect_key, get_google_client_config
-from app.shopping.secret_store import GoogleSecretStore
-
-
-
 def gmail_import_execute(x_shopping_connect_key: str = Header(default="")):
     """Import normalized Allegro orders atomically; safe to repeat without duplicates."""
     if not hmac.compare_digest(x_shopping_connect_key, get_connect_key()):
@@ -930,12 +911,7 @@ def gmail_import_execute(x_shopping_connect_key: str = Header(default="")):
             detail="Gmail import failed; transaction rolled back. Check application logs.",
         ) from exc
 
-logger = logging.getLogger(__name__)
-
-router = APIRouter(prefix="/api/connections/gmail", tags=["gmail-connection"])
-
-# Register the preview route on the router exported by this module.
-
+# Additional read-only preview for forwarded Allegro payment emails.
 
 def gmail_forwarded_payment_preview(x_shopping_connect_key: str = Header(default="")):
     """One-off, read-only preview of forwarded Allegro payment emails."""
@@ -1034,7 +1010,8 @@ def gmail_forwarded_payment_preview(x_shopping_connect_key: str = Header(default
         ) from exc
 
 
-router.add_api_route("/preview", gmail_import_preview, methods=["GET"])
+# /preview, /status, /test-read, /authorize and /callback are registered
+# exactly once by their decorators above. Register only the additional operations here.
 router.add_api_route("/import-dry-run", gmail_import_dry_run, methods=["GET"])
 router.add_api_route("/import", gmail_import_execute, methods=["POST"])
 router.add_api_route("/forwarded-payment-preview", gmail_forwarded_payment_preview, methods=["GET"])
@@ -1057,211 +1034,3 @@ def _log_oauth_config_fingerprint(event: str) -> None:
         redirect_uri,
     )
 
-
-@router.get("/status")
-def gmail_connection_status(x_shopping_connect_key: str = Header(default="")):
-    """Return safe Gmail connection metadata without exposing credential material."""
-    if not hmac.compare_digest(x_shopping_connect_key, get_connect_key()):
-        raise HTTPException(status_code=401, detail="Unauthorized")
-    Session = create_session_factory()
-    with Session() as session:
-        connection = session.scalar(
-            select(ShoppingSourceConnection).where(
-                ShoppingSourceConnection.provider == "gmail",
-                ShoppingSourceConnection.status == "connected",
-            )
-        )
-        if connection is None:
-            return {"status": "not_connected"}
-
-        return {
-            "status": connection.status,
-            "account": connection.account_label,
-            "granted_scopes": connection.granted_scopes,
-            "connected_at": (
-                connection.connected_at.isoformat()
-                if connection.connected_at is not None
-                else None
-            ),
-            "last_synced_at": (
-                connection.last_synced_at.isoformat()
-                if connection.last_synced_at is not None
-                else None
-            ),
-            "credentials_reference_present": bool(connection.token_secret_ref),
-        }
-
-
-@router.get("/test-read")
-def gmail_test_read_one_header(x_shopping_connect_key: str = Header(default="")):
-    """Verify Gmail access by reading headers of at most one message; store nothing."""
-    if not hmac.compare_digest(x_shopping_connect_key, get_connect_key()):
-        raise HTTPException(status_code=401, detail="Unauthorized")
-
-    Session = create_session_factory()
-    with Session() as session:
-        connection = session.scalar(
-            select(ShoppingSourceConnection).where(
-                ShoppingSourceConnection.provider == "gmail",
-                ShoppingSourceConnection.status == "connected",
-            )
-        )
-        if connection is None or not connection.token_secret_ref:
-            raise HTTPException(status_code=409, detail="Gmail is not connected")
-
-        secret_ref = connection.token_secret_ref
-        account = connection.account_label
-
-    try:
-        payload = GoogleSecretStore().get(secret_ref)
-        credentials = Credentials(
-            token=payload.get("token"),
-            refresh_token=payload["refresh_token"],
-            token_uri=payload["token_uri"],
-            client_id=payload["client_id"],
-            client_secret=payload["client_secret"],
-            scopes=payload.get("scopes"),
-        )
-        credentials.refresh(GoogleAuthRequest())
-
-        listing = requests.get(
-            "https://gmail.googleapis.com/gmail/v1/users/me/messages",
-            headers={"Authorization": f"Bearer {credentials.token}"},
-            params={"maxResults": 1},
-            timeout=15,
-        )
-        listing.raise_for_status()
-        messages = listing.json().get("messages", [])
-        if not messages:
-            return {"status": "ok", "account": account, "message_found": False}
-
-        message = requests.get(
-            f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{messages[0]['id']}",
-            headers={"Authorization": f"Bearer {credentials.token}"},
-            params={
-                "format": "metadata",
-                "metadataHeaders": ["From", "Subject", "Date"],
-            },
-            timeout=15,
-        )
-        message.raise_for_status()
-        headers = {
-            item.get("name", "").lower(): item.get("value", "")
-            for item in message.json().get("payload", {}).get("headers", [])
-            if item.get("name", "").lower() in {"from", "subject", "date"}
-        }
-        return {
-            "status": "ok",
-            "account": account,
-            "message_found": True,
-            "headers": headers,
-        }
-    except Exception as exc:
-        logger.error(
-            "Gmail read-only test failed exception_type=%s",
-            type(exc).__name__,
-        )
-        raise HTTPException(
-            status_code=502,
-            detail="Gmail read-only test failed; check application logs",
-        ) from exc
-
-
-@router.get("/authorize")
-def authorize_gmail(x_shopping_connect_key: str = Header(default="")):
-    try:
-        if not hmac.compare_digest(x_shopping_connect_key, get_connect_key()):
-            raise HTTPException(status_code=401, detail="Unauthorized")
-        _log_oauth_config_fingerprint("authorize")
-        return {"authorization_url": build_authorization_url()}
-    except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-
-
-@router.get("/callback")
-def gmail_callback(code: str = Query(min_length=1), state: str = Query(min_length=1)):
-    stage = "oauth_exchange_and_identity"
-    try:
-        _log_oauth_config_fingerprint("callback")
-        credential_payload = exchange_authorization_code(code, state)
-
-        stage = "secret_store_initialization"
-        store = GoogleSecretStore()
-
-        stage = "database_session_initialization"
-        Session = create_session_factory()
-        with Session() as session:
-            stage = "existing_connection_lookup"
-            connected = session.scalar(
-                select(ShoppingSourceConnection).where(
-                    ShoppingSourceConnection.provider == "gmail",
-                    ShoppingSourceConnection.status == "connected",
-                )
-            )
-            if connected:
-                raise HTTPException(
-                    status_code=409,
-                    detail="A Gmail account is already connected. Disconnect it before connecting another account.",
-                )
-
-            stage = "database_connection_insert"
-            connection = ShoppingSourceConnection(
-                provider="gmail",
-                external_account_id=credential_payload["google_account_id"],
-                account_label=credential_payload["google_email"],
-                status="connected",
-                granted_scopes=credential_payload["scopes"],
-                connected_at=datetime.now(timezone.utc),
-            )
-            session.add(connection)
-            session.flush()
-
-            stage = "secret_manager_write"
-            secret_ref = store.put(credential_payload)
-            connection.token_secret_ref = secret_ref
-
-            stage = "database_commit"
-            session.commit()
-
-        return {"status": "connected", "message": "Gmail account connected. You can close this page."}
-    except HTTPException:
-        raise
-    except (ValueError, RuntimeError) as exc:
-        logger.error(
-            "Gmail callback failed at stage=%s exception_type=%s",
-            stage,
-            type(exc).__name__,
-        )
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        # OAuth libraries expose a short protocol error code (for example,
-        # "invalid_grant"). Log only that code and a numeric HTTP status when
-        # available. Never log exception text, descriptions, URLs, codes, state,
-        # tokens, provider response bodies, or credential payloads.
-        provider_error = getattr(exc, "error", None)
-        if not isinstance(provider_error, str) or not re.fullmatch(
-            r"[A-Za-z0-9_.-]{1,64}", provider_error
-        ):
-            provider_error = "unavailable"
-        http_status = getattr(exc, "status_code", None)
-        if not isinstance(http_status, int):
-            response = getattr(exc, "response", None)
-            http_status = getattr(response, "status_code", None)
-        if not isinstance(http_status, int):
-            http_status = 0
-        # OAuth error descriptions are provider-supplied. Keep only a short,
-        # conservative character set; never log response bodies or request data.
-        provider_description = getattr(exc, "description", None)
-        if not isinstance(provider_description, str):
-            provider_description = ""
-        provider_description = re.sub(r"[^A-Za-z0-9 _.,:;()/-]", "", provider_description)[:160]
-        logger.error(
-            "Gmail callback failed at stage=%s exception_type=%s provider_error=%s "
-            "http_status=%s provider_description=%s",
-            stage,
-            type(exc).__name__,
-            provider_error,
-            http_status,
-            provider_description or "unavailable",
-        )
-        raise HTTPException(status_code=502, detail="Gmail connection could not be completed") from exc
