@@ -549,11 +549,14 @@ def _normalize_forwarded_allegro_message(message: dict) -> list[dict]:
             continue
         order_number = order_match.group(1)
 
-        product_links = list(re.finditer(
-            r"\[(?P<name>[^\]]+)\]\((?P<url>https?://[^)\s]+/oferta/[^)\s]+)\)",
-            block,
-            flags=re.IGNORECASE,
-        ))
+        product_links = [
+            match for match in re.finditer(
+                r"\[(?P<name>[^\]]+)\]\((?P<url>https?://[^)\s]+/oferta/[^)\s]+)\)",
+                block,
+                flags=re.IGNORECASE,
+            )
+            if not re.fullmatch(r"\(\d{6,}\)", match.group("name").strip())
+        ]
         products = []
         for product_index, product_match in enumerate(product_links):
             name = html.unescape(product_match.group("name")).strip()
