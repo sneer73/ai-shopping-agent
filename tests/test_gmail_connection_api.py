@@ -211,3 +211,24 @@ def test_gmail_import_execute_rejects_wrong_private_connect_key(monkeypatch):
         headers={"X-Shopping-Connect-Key": "wrong-key"},
     )
     assert response.status_code == 401
+
+def test_gmail_router_registers_each_endpoint_exactly_once():
+    expected_paths = [
+        "/api/connections/gmail/status",
+        "/api/connections/gmail/test-read",
+        "/api/connections/gmail/authorize",
+        "/api/connections/gmail/callback",
+        "/api/connections/gmail/preview",
+        "/api/connections/gmail/import-dry-run",
+        "/api/connections/gmail/import",
+        "/api/connections/gmail/forwarded-payment-preview",
+    ]
+
+    registered_paths = [route.path for route in app.routes if hasattr(route, "path")]
+
+    for path in expected_paths:
+        assert registered_paths.count(path) == 1, (
+            f"Expected exactly one registration for {path}, "
+            f"found {registered_paths.count(path)}"
+        )
+
