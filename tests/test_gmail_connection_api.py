@@ -195,3 +195,19 @@ def test_allegro_order_normalization_separates_unallocated_order_amount():
     # This is deliberately not called shipping_cost: the source data does
     # not prove whether the difference is delivery or another fee.
     assert normalized[0]["unallocated_amount"] == "9.99"
+
+
+
+def test_gmail_import_execute_requires_private_connect_key(monkeypatch):
+    monkeypatch.setattr("app.shopping.gmail_connection_api.get_connect_key", lambda: "private-key")
+    response = client.post("/api/connections/gmail/import")
+    assert response.status_code == 401
+
+
+def test_gmail_import_execute_rejects_wrong_private_connect_key(monkeypatch):
+    monkeypatch.setattr("app.shopping.gmail_connection_api.get_connect_key", lambda: "private-key")
+    response = client.post(
+        "/api/connections/gmail/import",
+        headers={"X-Shopping-Connect-Key": "wrong-key"},
+    )
+    assert response.status_code == 401
