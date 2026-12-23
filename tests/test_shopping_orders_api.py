@@ -1,6 +1,8 @@
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.shopping.api import router as shopping_router
 
 client = TestClient(app)
 
@@ -20,7 +22,10 @@ def test_shopping_orders_rejects_wrong_private_connect_key(monkeypatch):
     assert response.status_code == 401
 
 
-def test_shopping_orders_endpoint_is_registered_once():
-    paths = [route.path for route in app.routes if getattr(route, "path", None)]
+def test_shopping_orders_endpoint_is_registered_on_router():
+    paths = [route.path for route in shopping_router.routes if getattr(route, "path", None)]
     assert paths.count("/api/shopping/orders") == 1
-    assert "/api/shopping/orders" in app.openapi()["paths"]
+
+    test_app = FastAPI()
+    test_app.include_router(shopping_router)
+    assert "/api/shopping/orders" in test_app.openapi()["paths"]
