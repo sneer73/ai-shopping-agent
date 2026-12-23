@@ -100,6 +100,24 @@ def test_allegro_preview_classifier_keeps_purchase_and_shipping_evidence():
         "Allegro <powiadomienia@allegro.pl>",
         "Przesyłka w drodze! Zawiera produkt Lusterko rowerowe",
     ) == "shipping_update"
+    # Forwarded messages arrive from the user's Proton address, not Allegro.
+    assert _classify_purchase_message(
+        "Bartek <bart.latka@proton.me>",
+        "Fw: Kupiłeś i zapłaciłeś: słuchawki",
+    ) == "order_confirmation"
+
+
+def test_gmail_purchase_query_includes_native_and_forwarded_messages():
+    from app.shopping.gmail_connection_api import _build_gmail_purchase_query
+
+    query = _build_gmail_purchase_query("2024/12/23")
+
+    assert "after:2024/12/23" in query
+    assert "from:allegro.pl" in query
+    assert 'subject:"zapłaciłeś"' in query
+    assert 'subject:"zaplaciles"' in query
+    assert 'subject:"kupiłeś"' in query
+    assert 'subject:"kupiles"' in query
 
 
 def test_allegro_preview_classifier_excludes_non_purchase_messages():
