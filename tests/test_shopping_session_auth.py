@@ -65,3 +65,28 @@ def test_expired_session_is_rejected(monkeypatch):
         ))
         session.commit()
     assert auth_api._session_payload(_request_with_cookie(token)) is None
+
+
+
+def test_oauth_state_persists_and_consumes_oidc_nonce_once(monkeypatch):
+    Session = _database(monkeypatch)
+    monkeypatch.setenv("SHOPPING_SESSION_SECRET", "test-session-secret-with-sufficient-entropy")
+    state, verifier, oidc_nonce = auth_api._new_state()
+
+    stored_verifier, stored_nonce = auth_api._consume_state(state)
+    assert stored_verifier == verifier
+    assert stored_nonce == oidc_nonce
+
+    import pytest
+    with pytest.raises(ValueError):
+        auth_api._consume_state(state)
+
+
+def test_oauth_state_rejects_tampered_state(monkeypatch):
+    _database(monkeypatch)
+    monkeypatch.setenv("SHOPPING_SESSION_SECRET", "test-session-secret-with-sufficient-entropy")
+    state, _, _ = auth_api._new_state()
+
+    import pytest
+    with pytest.raises(ValueError):
+        auth_api._consume_state(state + "tampered")
