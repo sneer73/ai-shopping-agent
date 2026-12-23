@@ -1015,22 +1015,3 @@ def gmail_forwarded_payment_preview(x_shopping_connect_key: str = Header(default
 router.add_api_route("/import-dry-run", gmail_import_dry_run, methods=["GET"])
 router.add_api_route("/import", gmail_import_execute, methods=["POST"])
 router.add_api_route("/forwarded-payment-preview", gmail_forwarded_payment_preview, methods=["GET"])
-
-
-def _log_oauth_config_fingerprint(event: str) -> None:
-    """Log comparable, non-reversible OAuth config diagnostics without secrets."""
-    config = get_google_client_config()["web"]
-    client_id = config["client_id"]
-    client_secret = config["client_secret"]
-    redirect_uri = config["redirect_uris"][0]
-    secret_fingerprint = hashlib.sha256(client_secret.encode("utf-8")).hexdigest()[:12]
-    logger.warning(
-        "Gmail OAuth config event=%s client_id_suffix=%s client_secret_length=%s "
-        "client_secret_fingerprint=%s redirect_uri=%s",
-        event,
-        client_id[-8:],
-        len(client_secret),
-        secret_fingerprint,
-        redirect_uri,
-    )
-
