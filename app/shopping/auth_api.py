@@ -1,13 +1,17 @@
 import hashlib
+import logging
 import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
+from google.auth.exceptions import GoogleAuthError
 from google.auth.transport.requests import Request as GoogleAuthRequest
 from google.oauth2 import id_token
 from google_auth_oauthlib.flow import Flow
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from oauthlib.oauth2.rfc6749.errors import OAuth2Error
+from requests.exceptions import RequestException
 from sqlalchemy import delete, select
 
 from app.db.session import create_session_factory
@@ -18,6 +22,7 @@ from app.shopping.oauth_config import (
     required_env,
 )
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/auth", tags=["authentication"])
 
 SESSION_COOKIE = "shopping_agent_session"
@@ -38,39 +43,44 @@ def _hash_session_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def _new_state() -> tuple[str, str]:
-    nonce = secrets.token_urlsafe(32)
+def _new_state() -> tuple[str, str, str]:
+    state_nonce = secrets.token_urlsafe(32)
+    oidc_nonce = secrets.token_urlsafe(32)
     verifier = secrets.token_urlsafe(64)
     Session = create_session_factory()
     with Session() as session:
-        session.add(ShoppingOAuthState(nonce=nonce, code_verifier=verifier))
+        session.add(ShoppingOAuthState(
+            nonce=state_nonce,
+            code_verifier=verifier,
+            oidc_nonce=oidc_nonce,
+        ))
         session.commit()
-    state = _serializer(STATE_SALT).dumps({"purpose": "shopping-login", "nonce": nonce})
-    return state, verifier
+    state = _serializer(STATE_SALT).dumps({"purpose": "shopping-login", "nonce": state_nonce})
+    return state, verifier, oidc_nonce
 
 
-def _consume_state(state: str) -> str:
+def _consume_state(state: str) -> tuple[str, str]:
     try:
         payload = _serializer(STATE_SALT).loads(state, max_age=600)
     except (BadSignature, SignatureExpired) as exc:
         raise ValueError("Invalid or expired login state") from exc
     if not isinstance(payload, dict) or payload.get("purpose") != "shopping-login":
         raise ValueError("Invalid login state")
-    nonce = payload.get("nonce")
-    if not isinstance(nonce, str) or not nonce:
+    state_nonce = payload.get("nonce")
+    if not isinstance(state_nonce, str) or not state_nonce:
         raise ValueError("Invalid login state")
     Session = create_session_factory()
     with Session() as session:
         result = session.execute(
             delete(ShoppingOAuthState)
-            .where(ShoppingOAuthState.nonce == nonce)
-            .returning(ShoppingOAuthState.code_verifier)
+            .where(ShoppingOAuthState.nonce == state_nonce)
+            .returning(ShoppingOAuthState.code_verifier, ShoppingOAuthState.oidc_nonce)
         )
-        verifier = result.scalar_one_or_none()
+        row = result.one_or_none()
         session.commit()
-    if not verifier:
-        raise ValueError("Login state already used or unknown")
-    return verifier
+    if row is None or not row.code_verifier or not row.oidc_nonce:
+        raise ValueError("Login state already used, unknown or incomplete")
+    return row.code_verifier, row.oidc_nonce
 
 
 def _issue_session(email: str, google_sub: str) -> str:
@@ -131,7 +141,7 @@ def _require_same_origin(request: Request) -> None:
 @router.get("/google")
 def google_login():
     config = get_google_client_config()
-    state, verifier = _new_state()
+    state, verifier, oidc_nonce = _new_state()
     flow = Flow.from_client_config(
         config,
         scopes=LOGIN_SCOPES,
@@ -144,6 +154,7 @@ def google_login():
         access_type="online",
         prompt="select_account",
         code_challenge_method="S256",
+        nonce=oidc_nonce,
     )
     return RedirectResponse(authorization_url, status_code=302)
 
@@ -151,7 +162,7 @@ def google_login():
 @router.get("/google/callback")
 def google_callback(code: str, state: str):
     try:
-        verifier = _consume_state(state)
+        verifier, expected_oidc_nonce = _consume_state(state)
         config = get_google_client_config()
         flow = Flow.from_client_config(
             config,
@@ -168,6 +179,8 @@ def google_callback(code: str, state: str):
         profile = id_token.verify_oauth2_token(
             raw_id_token, GoogleAuthRequest(), audience=config["web"]["client_id"]
         )
+        if not secrets.compare_digest(str(profile.get("nonce", "")), expected_oidc_nonce):
+            raise ValueError("Invalid OIDC nonce")
         email = str(profile.get("email", "")).strip().lower()
         if profile.get("email_verified") is not True or email != get_allowed_google_email():
             raise ValueError("Google account is not authorized")
@@ -175,9 +188,12 @@ def google_callback(code: str, state: str):
         if not google_sub:
             raise ValueError("Google account subject is missing")
         session_token = _issue_session(email, google_sub)
-    except Exception as exc:
-        # Do not expose provider details, authorization codes, tokens or state.
+    except (ValueError, GoogleAuthError, OAuth2Error, RequestException) as exc:
+        # Never expose provider details, authorization codes, tokens or state.
         raise HTTPException(status_code=401, detail="Google sign-in failed or account is not allowed") from exc
+    except Exception as exc:
+        logger.exception("Unexpected Google sign-in failure")
+        raise HTTPException(status_code=500, detail="Google sign-in is temporarily unavailable") from exc
 
     frontend = required_env("SHOPPING_FRONTEND_ORIGIN").rstrip("/")
     response = RedirectResponse(frontend + "/?login=success", status_code=303)
