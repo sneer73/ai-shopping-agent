@@ -68,6 +68,7 @@ class ShoppingOrderItem(Base):
         CheckConstraint("quantity > 0", name="ck_shopping_item_quantity_positive"),
         CheckConstraint("unit_price IS NULL OR unit_price >= 0", name="ck_shopping_item_unit_price_nonnegative"),
         CheckConstraint("line_total IS NULL OR line_total >= 0", name="ck_shopping_item_line_total_nonnegative"),
+        CheckConstraint("condition IN ('new', 'used', 'unknown')", name="ck_shopping_item_condition"),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     order_id: Mapped[int] = mapped_column(ForeignKey("shopping_orders.id", ondelete="CASCADE"), nullable=False)
@@ -77,6 +78,7 @@ class ShoppingOrderItem(Base):
     unit_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     line_total: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     product_url: Mapped[str | None] = mapped_column(Text)
+    condition: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown", server_default="unknown")
     order: Mapped[ShoppingOrder] = relationship(back_populates="items")
 
 
