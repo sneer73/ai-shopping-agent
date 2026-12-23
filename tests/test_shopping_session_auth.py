@@ -129,10 +129,11 @@ def test_google_callback_accepts_matching_oidc_nonce_and_sets_secure_cookie(monk
 
     assert response.status_code == 303
     set_cookie = next(value.decode() for key, value in response.raw_headers if key.lower() == b"set-cookie")
-    assert "HttpOnly" in set_cookie
-    assert "Secure" in set_cookie
-    assert "SameSite=lax" in set_cookie
-    assert "Path=/" in set_cookie
+    cookie_lower = set_cookie.lower()
+    assert "httponly" in cookie_lower
+    assert "secure" in cookie_lower
+    assert "samesite=lax" in cookie_lower
+    assert "path=/" in cookie_lower
 
 
 def test_google_callback_rejects_mismatched_oidc_nonce(monkeypatch):
