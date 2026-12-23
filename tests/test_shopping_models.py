@@ -25,7 +25,7 @@ def test_order_graph_persists_structured_data_and_secret_reference_only():
         session.flush()
         order = ShoppingOrder(source=source, deduplication_key="sha256:example",
             seller_name="Example Store", currency="PLN", status="unknown", needs_review=True)
-        order.items.append(ShoppingOrderItem(title="Coffee filter", quantity=1))
+        order.items.append(ShoppingOrderItem(title="Coffee filter", quantity=1, condition="new"))
         order.costs.append(ShoppingOrderCost(cost_type="delivery", amount=9.99, currency="PLN"))
         order.evidence.append(ShoppingOrderEvidence(source_connection_id=source.id,
             evidence_type="gmail_message", external_reference="gmail-message-id-123",
@@ -34,6 +34,27 @@ def test_order_graph_persists_structured_data_and_secret_reference_only():
         session.commit()
         saved = session.query(ShoppingOrder).one()
         assert saved.items[0].title == "Coffee filter"
+        assert saved.items[0].condition == "new"
         assert saved.costs[0].amount == Decimal("9.99")
         assert saved.evidence[0].external_reference == "gmail-message-id-123"
         assert saved.source.token_secret_ref.startswith("secret-manager://")
+
+
+
+def test_order_item_condition_defaults_to_unknown():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        source = ShoppingSourceConnection(
+            provider="manual",
+            status="connected",
+            granted_scopes=[],
+        )
+        session.add(source)
+        session.flush()
+        order = ShoppingOrder(source=source, deduplication_key="sha256:condition-default")
+        order.items.append(ShoppingOrderItem(title="Unclassified item", quantity=1))
+        session.add(order)
+        session.commit()
+        saved = session.query(ShoppingOrderItem).one()
+        assert saved.condition == "unknown"
