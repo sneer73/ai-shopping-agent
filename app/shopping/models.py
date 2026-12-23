@@ -138,6 +138,20 @@ class ShoppingOAuthState(Base):
 
     nonce: Mapped[str] = mapped_column(String(128), primary_key=True)
     code_verifier: Mapped[str] = mapped_column(String(128), nullable=False)
+    # Optional to preserve compatibility with the separate Gmail OAuth flow.
+    oidc_nonce: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class ShoppingUserSession(Base):
+    __tablename__ = "shopping_user_sessions"
+
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)
+    google_sub: Mapped[str] = mapped_column(String(255), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
