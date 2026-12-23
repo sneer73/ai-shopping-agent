@@ -117,11 +117,11 @@ def test_allegro_order_normalization_groups_messages_and_preserves_line_items():
         "orderDate": "25.03.2025, 21:32",
         "price": "65.98",
         "priceCurrency": "PLN",
-        "seller": {"name": "KIMElectro"},
+        "seller": {"name": "K&amp;M KIMElectro"},
         "acceptedOffer": [
             {
                 "@type": "Offer",
-                "itemOffered": {"@type": "Product", "name": "Dzwonek ROCKBROS"},
+                "itemOffered": {"@type": "Product", "name": "Dzwonek &amp; ROCKBROS"},
                 "price": "32.99",
                 "priceCurrency": "PLN",
                 "eligibleQuantity": {"value": "2"},
@@ -137,10 +137,12 @@ def test_allegro_order_normalization_groups_messages_and_preserves_line_items():
 
     assert len(normalized) == 1
     assert normalized[0]["order_number"] == "order-123"
-    assert normalized[0]["seller"] == "KIMElectro"
+    assert normalized[0]["seller"] == "K&M KIMElectro"
     assert normalized[0]["total"] == "65.98"
+    assert normalized[0]["products_subtotal"] == "65.98"
+    assert normalized[0]["unallocated_amount"] == "0.00"
     assert len(normalized[0]["products"]) == 1
-    assert normalized[0]["products"][0]["name"] == "Dzwonek ROCKBROS"
+    assert normalized[0]["products"][0]["name"] == "Dzwonek & ROCKBROS"
     assert normalized[0]["products"][0]["quantity"] == "2"
     assert normalized[0]["source_message_ids"] == ["message-a", "message-b"]
 
@@ -151,3 +153,29 @@ def test_allegro_order_normalization_ignores_non_order_jsonld():
     assert _normalize_allegro_orders([
         {"structured_data": [{"@type": "Product", "name": "Not an order"}]}
     ]) == []
+
+def test_allegro_order_normalization_separates_unallocated_order_amount():
+    from app.shopping.gmail_connection_api import _normalize_allegro_orders
+
+    order = {
+        "@type": "Order",
+        "orderNumber": "order-with-extra-cost",
+        "price": "52.92",
+        "priceCurrency": "PLN",
+        "acceptedOffer": [
+            {
+                "@type": "Offer",
+                "itemOffered": {"@type": "Product", "name": "Szkło hartowane"},
+                "price": "42.93",
+                "priceCurrency": "PLN",
+                "eligibleQuantity": {"value": "1"},
+            }
+        ],
+    }
+
+    normalized = _normalize_allegro_orders([{"structured_data": [order]}])
+
+    assert normalized[0]["products_subtotal"] == "42.93"
+    # This is deliberately not called shipping_cost: the source data does
+    # not prove whether the difference is delivery or another fee.
+    assert normalized[0]["unallocated_amount"] == "9.99"
