@@ -403,6 +403,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/connections/gmail", tags=["gmail-connection"])
 
+# Register the preview route on the router exported by this module.
+router.add_api_route("/preview", gmail_import_preview, methods=["GET"])
+
 
 def _log_oauth_config_fingerprint(event: str) -> None:
     """Log comparable, non-reversible OAuth config diagnostics without secrets."""
