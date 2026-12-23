@@ -1,4 +1,6 @@
 import hashlib
+import base64
+import html
 import hmac
 import logging
 import re
@@ -273,13 +275,46 @@ def _classify_purchase_message(sender: str, subject: str) -> str | None:
     return None
 
 
+def _extract_gmail_text(payload: dict) -> str:
+    """Extract readable text from a Gmail MIME payload without storing it."""
+    plain_parts = []
+    html_parts = []
+
+    def walk(part: dict) -> None:
+        mime = part.get("mimeType", "")
+        data = (part.get("body") or {}).get("data")
+        if data:
+            try:
+                decoded = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode(
+                    "utf-8", errors="replace"
+                )
+                if mime == "text/plain":
+                    plain_parts.append(decoded)
+                elif mime == "text/html":
+                    html_parts.append(decoded)
+            except Exception:
+                pass
+        for child in part.get("parts", []) or []:
+            walk(child)
+
+    walk(payload)
+    if plain_parts:
+        text = "\\n".join(plain_parts)
+    elif html_parts:
+        text = re.sub(r"<[^>]+>", " ", "\\n".join(html_parts))
+        text = html.unescape(text)
+    else:
+        text = ""
+    return re.sub(r"[ \\t]+", " ", text).strip()[:8000]
+
+
 @router.get("/preview")
 def gmail_import_preview(
     x_shopping_connect_key: str = Header(default=""),
     limit: int = Query(default=100, ge=1, le=100),
     page_token: str | None = Query(default=None, max_length=2048),
 ):
-    """Preview likely Allegro physical-product order evidence; headers only, no persistence."""
+    """Preview Allegro order evidence; read bodies only for order confirmations; never persist."""
     if not hmac.compare_digest(x_shopping_connect_key, get_connect_key()):
         raise HTTPException(status_code=401, detail="Unauthorized")
 
@@ -312,7 +347,6 @@ def gmail_import_preview(
 
         cutoff = datetime.now(timezone.utc) - timedelta(days=730)
         gmail_after = cutoff.strftime("%Y/%m/%d")
-        # Search all mail, including archived messages. Never restrict to Inbox.
         query = f"after:{gmail_after} from:allegro.pl"
         params = {"q": query, "maxResults": limit}
         if page_token:
@@ -328,9 +362,11 @@ def gmail_import_preview(
         message_refs = listing_data.get("messages", [])
 
         results = []
+        bodies_read = 0
         for message_ref in message_refs:
-            response = requests.get(
-                f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{message_ref['id']}",
+            message_id = message_ref["id"]
+            metadata = requests.get(
+                f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{message_id}",
                 headers={"Authorization": f"Bearer {credentials.token}"},
                 params={
                     "format": "metadata",
@@ -338,10 +374,10 @@ def gmail_import_preview(
                 },
                 timeout=15,
             )
-            response.raise_for_status()
+            metadata.raise_for_status()
             headers = {
                 item.get("name", "").lower(): item.get("value", "")
-                for item in response.json().get("payload", {}).get("headers", [])
+                for item in metadata.json().get("payload", {}).get("headers", [])
                 if item.get("name", "").lower() in {"from", "subject", "date"}
             }
             category = _classify_purchase_message(
@@ -350,13 +386,25 @@ def gmail_import_preview(
             )
             if category is None:
                 continue
-            results.append({
-                "message_id": message_ref["id"],
+
+            item = {
+                "message_id": message_id,
                 "date": headers.get("date"),
                 "from": headers.get("from", ""),
                 "subject": headers.get("subject", ""),
                 "category": category,
-            })
+            }
+            if category == "order_confirmation":
+                full = requests.get(
+                    f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{message_id}",
+                    headers={"Authorization": f"Bearer {credentials.token}"},
+                    params={"format": "full"},
+                    timeout=20,
+                )
+                full.raise_for_status()
+                item["body_text"] = _extract_gmail_text(full.json().get("payload", {}))
+                bodies_read += 1
+            results.append(item)
 
         next_page_token = listing_data.get("nextPageToken")
         return {
@@ -370,8 +418,9 @@ def gmail_import_preview(
             "has_more": bool(next_page_token),
             "next_page_token": next_page_token,
             "persisted": False,
-            "message_bodies_read": False,
-            "note": "Headers only. Product condition (new/used) cannot be verified without inspecting message content or order details.",
+            "message_bodies_read": bodies_read > 0,
+            "message_bodies_read_count": bodies_read,
+            "note": "Bodies are read only for order confirmations; no messages or extracted data are persisted.",
         }
     except Exception as exc:
         logger.error(
@@ -382,6 +431,7 @@ def gmail_import_preview(
             status_code=502,
             detail="Gmail preview failed; check application logs",
         ) from exc
+
 import hmac
 import logging
 import re
