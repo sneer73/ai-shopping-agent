@@ -385,6 +385,14 @@ def gmail_callback(code: str = Query(min_length=1), state: str = Query(min_lengt
         raise HTTPException(status_code=502, detail="Gmail connection could not be completed") from exc
 
 
+def _build_gmail_purchase_query(gmail_after: str) -> str:
+    """Find native Allegro mail and forwarded Allegro purchase confirmations."""
+    return (
+        f'after:{gmail_after} {{from:allegro.pl subject:"zapłaciłeś" '
+        f'subject:"zaplaciles" subject:"kupiłeś" subject:"kupiles"}}'
+    )
+
+
 def _classify_purchase_message(sender: str, subject: str) -> str | None:
     """Keep only Allegro order/payment/shipping evidence; reject account and promo mail."""
     text = f"{sender} {subject}".casefold()
@@ -635,7 +643,7 @@ def gmail_import_preview(
 
         cutoff = datetime.now(timezone.utc) - timedelta(days=730)
         gmail_after = cutoff.strftime("%Y/%m/%d")
-        query = f"after:{gmail_after} from:allegro.pl"
+        query = _build_gmail_purchase_query(gmail_after)
         params = {"q": query, "maxResults": limit}
         if page_token:
             params["pageToken"] = page_token
@@ -682,7 +690,7 @@ def gmail_import_preview(
                 "subject": headers.get("subject", ""),
                 "category": category,
             }
-            if category == "order_confirmation":
+            if category in {"order_confirmation", "payment_confirmation"}:
                 full = requests.get(
                     f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{message_id}",
                     headers={"Authorization": f"Bearer {credentials.token}"},
@@ -712,7 +720,7 @@ def gmail_import_preview(
             "persisted": False,
             "message_bodies_read": bodies_read > 0,
             "message_bodies_read_count": bodies_read,
-            "note": "Bodies are read only for order confirmations; no messages or extracted data are persisted.",
+            "note": "Bodies are read for order and payment confirmations; no messages or extracted data are persisted.",
         }
     except Exception as exc:
         logger.error(
