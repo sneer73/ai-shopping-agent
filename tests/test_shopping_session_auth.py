@@ -14,12 +14,11 @@ def _request_with_cookie(token: str) -> Request:
         "type": "http",
         "method": "GET",
         "path": "/api/auth/me",
-        "headers": [],
+        "headers": [(b"cookie", f"{auth_api.SESSION_COOKIE}={token}".encode())],
         "query_string": b"",
         "server": ("testserver", 80),
         "client": ("testclient", 50000),
         "scheme": "http",
-        "cookies": {auth_api.SESSION_COOKIE: token},
     })
 
 
