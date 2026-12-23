@@ -1,7 +1,10 @@
 import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
 from app.shopping.api import router as shopping_router
+from app.shopping.gmail_connection_api import router as gmail_connection_router
 
 app = FastAPI(
     title="AI Shopping Agent",
@@ -18,14 +21,17 @@ if frontend_origin:
         allow_origins=[frontend_origin],
         allow_credentials=True,
         allow_methods=["GET", "POST"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "X-Shopping-Connect-Key"],
     )
 
 app.include_router(shopping_router)
+app.include_router(gmail_connection_router)
+
 
 @app.get("/")
 def root():
     return {"service": "ai-shopping-agent", "status": "running"}
+
 
 @app.get("/health")
 def health():

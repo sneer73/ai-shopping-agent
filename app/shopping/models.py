@@ -51,6 +51,7 @@ class ShoppingOrder(Base):
     seller_name: Mapped[str | None] = mapped_column(String(255))
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="PLN")
     total_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    unallocated_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
     extraction_confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 4))
     needs_review: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
@@ -68,6 +69,7 @@ class ShoppingOrderItem(Base):
         CheckConstraint("quantity > 0", name="ck_shopping_item_quantity_positive"),
         CheckConstraint("unit_price IS NULL OR unit_price >= 0", name="ck_shopping_item_unit_price_nonnegative"),
         CheckConstraint("line_total IS NULL OR line_total >= 0", name="ck_shopping_item_line_total_nonnegative"),
+        CheckConstraint("condition IN ('new', 'used', 'unknown')", name="ck_shopping_item_condition"),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     order_id: Mapped[int] = mapped_column(ForeignKey("shopping_orders.id", ondelete="CASCADE"), nullable=False)
@@ -77,6 +79,7 @@ class ShoppingOrderItem(Base):
     unit_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     line_total: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     product_url: Mapped[str | None] = mapped_column(Text)
+    condition: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown", server_default="unknown")
     order: Mapped[ShoppingOrder] = relationship(back_populates="items")
 
 
@@ -128,3 +131,13 @@ class ShoppingImportRun(Base):
     messages_skipped: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     safe_error_code: Mapped[str | None] = mapped_column(String(64))
     source: Mapped[ShoppingSourceConnection] = relationship(back_populates="import_runs")
+
+
+class ShoppingOAuthState(Base):
+    __tablename__ = "shopping_oauth_states"
+
+    nonce: Mapped[str] = mapped_column(String(128), primary_key=True)
+    code_verifier: Mapped[str] = mapped_column(String(128), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
