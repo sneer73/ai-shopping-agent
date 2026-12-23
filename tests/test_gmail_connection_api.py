@@ -105,3 +105,49 @@ def test_allegro_preview_classifier_excludes_non_purchase_messages():
         "Allegro <powiadomienia@allegro.pl>",
         "Twoja płatność się nie udała. Nie opłaciłeś produktu.",
     ) is None
+
+
+
+def test_allegro_order_normalization_groups_messages_and_preserves_line_items():
+    from app.shopping.gmail_connection_api import _normalize_allegro_orders
+
+    order = {
+        "@type": "Order",
+        "orderNumber": "order-123",
+        "orderDate": "25.03.2025, 21:32",
+        "price": "65.98",
+        "priceCurrency": "PLN",
+        "seller": {"name": "KIMElectro"},
+        "acceptedOffer": [
+            {
+                "@type": "Offer",
+                "itemOffered": {"@type": "Product", "name": "Dzwonek ROCKBROS"},
+                "price": "32.99",
+                "priceCurrency": "PLN",
+                "eligibleQuantity": {"value": "2"},
+            }
+        ],
+    }
+    messages = [
+        {"message_id": "message-a", "structured_data": [[order]]},
+        {"message_id": "message-b", "structured_data": [order]},
+    ]
+
+    normalized = _normalize_allegro_orders(messages)
+
+    assert len(normalized) == 1
+    assert normalized[0]["order_number"] == "order-123"
+    assert normalized[0]["seller"] == "KIMElectro"
+    assert normalized[0]["total"] == "65.98"
+    assert len(normalized[0]["products"]) == 1
+    assert normalized[0]["products"][0]["name"] == "Dzwonek ROCKBROS"
+    assert normalized[0]["products"][0]["quantity"] == "2"
+    assert normalized[0]["source_message_ids"] == ["message-a", "message-b"]
+
+
+def test_allegro_order_normalization_ignores_non_order_jsonld():
+    from app.shopping.gmail_connection_api import _normalize_allegro_orders
+
+    assert _normalize_allegro_orders([
+        {"structured_data": [{"@type": "Product", "name": "Not an order"}]}
+    ]) == []
