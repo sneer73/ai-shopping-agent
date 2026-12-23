@@ -2,6 +2,138 @@ import hashlib
 import base64
 import html
 import json
+
+def gmail_import_dry_run(x_shopping_connect_key: str = Header(default="")):
+    """Show the exact Allegro records that would be inserted; perform no writes."""
+    if not hmac.compare_digest(x_shopping_connect_key, get_connect_key()):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    # Reuse the already-tested read-only preview pipeline. It fetches Allegro
+    # order confirmations and normalizes the source data without persisting it.
+    preview = gmail_import_preview(
+        x_shopping_connect_key=x_shopping_connect_key,
+        limit=100,
+        page_token=None,
+    )
+    if preview.get("has_more"):
+        raise HTTPException(
+            status_code=409,
+            detail="Preview has additional pages; complete pagination before dry-run.",
+        )
+
+    Session = create_session_factory()
+    with Session() as session:
+        connection = session.scalar(
+            select(ShoppingSourceConnection).where(
+                ShoppingSourceConnection.provider == "gmail",
+                ShoppingSourceConnection.status == "connected",
+            )
+        )
+        if connection is None:
+            raise HTTPException(status_code=409, detail="Gmail is not connected")
+
+        from app.shopping.models import ShoppingOrder, ShoppingOrderEvidence
+
+        orders = preview.get("normalized_orders", [])
+        order_numbers = [
+            order["order_number"]
+            for order in orders
+            if order.get("order_number")
+        ]
+        existing_orders = {}
+        if order_numbers:
+            rows = session.scalars(
+                select(ShoppingOrder).where(
+                    ShoppingOrder.source_connection_id == connection.id,
+                    ShoppingOrder.source_order_id.in_(order_numbers),
+                )
+            ).all()
+            existing_orders = {row.source_order_id: row for row in rows}
+
+        evidence_ids = sorted({
+            message_id
+            for order in orders
+            for message_id in order.get("source_message_ids", [])
+        })
+        existing_evidence = set()
+        if evidence_ids:
+            existing_evidence = set(session.scalars(
+                select(ShoppingOrderEvidence.external_reference).where(
+                    ShoppingOrderEvidence.source_connection_id == connection.id,
+                    ShoppingOrderEvidence.external_reference.in_(evidence_ids),
+                )
+            ).all())
+
+        planned_orders = []
+        new_product_count = 0
+        skipped_order_count = 0
+        for order in orders:
+            existing = existing_orders.get(order["order_number"])
+            action = "skip_existing" if existing else "create"
+            if existing:
+                skipped_order_count += 1
+            else:
+                new_product_count += len(order.get("products", []))
+
+            planned_orders.append({
+                "action": action,
+                "reason": "source_order_id_already_exists" if existing else "not_found_in_database",
+                "existing_database_id": existing.id if existing else None,
+                "order_number": order.get("order_number"),
+                "order_date": order.get("order_date"),
+                "seller": order.get("seller"),
+                "currency": order.get("currency") or "PLN",
+                "total_amount": order.get("total"),
+                "products_subtotal": order.get("products_subtotal"),
+                "unallocated_amount": order.get("unallocated_amount"),
+                "products": [
+                    {
+                        "title": product.get("name"),
+                        "quantity": product.get("quantity") or "1",
+                        "unit_price": product.get("unit_price"),
+                        "line_total": (
+                            str(
+                                __import__("decimal").Decimal(str(product.get("unit_price") or "0"))
+                                * __import__("decimal").Decimal(str(product.get("quantity") or "1"))
+                            )
+                            if product.get("unit_price") is not None
+                            else None
+                        ),
+                        "product_url": product.get("product_url"),
+                        "condition": "new",
+                    }
+                    for product in order.get("products", [])
+                ],
+                "source_message_ids": order.get("source_message_ids", []),
+            })
+
+        planned_evidence_count = sum(
+            1
+            for order in orders
+            if order["order_number"] not in existing_orders
+            for message_id in order.get("source_message_ids", [])
+            if message_id not in existing_evidence
+        )
+
+        return {
+            "status": "dry_run_only",
+            "account": connection.account_label,
+            "source": "allegro_via_gmail",
+            "lookback_days": preview.get("lookback_days"),
+            "orders_found": len(orders),
+            "orders_to_create": len(orders) - skipped_order_count,
+            "orders_to_skip": skipped_order_count,
+            "products_to_create": new_product_count,
+            "evidence_to_create": planned_evidence_count,
+            "orders": planned_orders,
+            "database_writes": False,
+            "gmail_messages_read": preview.get("message_bodies_read_count", 0),
+            "note": (
+                "Dry run only. Product condition is user-confirmed as new. "
+                "Unallocated order amounts are not assigned to delivery or another cost."
+            ),
+        }
+
 import hmac
 import logging
 import re
@@ -614,6 +746,7 @@ router = APIRouter(prefix="/api/connections/gmail", tags=["gmail-connection"])
 
 # Register the preview route on the router exported by this module.
 router.add_api_route("/preview", gmail_import_preview, methods=["GET"])
+router.add_api_route("/import-dry-run", gmail_import_dry_run, methods=["GET"])
 
 
 def _log_oauth_config_fingerprint(event: str) -> None:
