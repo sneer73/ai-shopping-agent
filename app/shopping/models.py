@@ -51,6 +51,7 @@ class ShoppingOrder(Base):
     seller_name: Mapped[str | None] = mapped_column(String(255))
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="PLN")
     total_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
+    unallocated_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
     extraction_confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 4))
     needs_review: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
