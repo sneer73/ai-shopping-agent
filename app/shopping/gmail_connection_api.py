@@ -742,6 +742,186 @@ from app.shopping.models import ShoppingSourceConnection
 from app.shopping.oauth_config import get_connect_key, get_google_client_config
 from app.shopping.secret_store import GoogleSecretStore
 
+
+
+def gmail_import_execute(x_shopping_connect_key: str = Header(default="")):
+    """Import normalized Allegro orders atomically; safe to repeat without duplicates."""
+    if not hmac.compare_digest(x_shopping_connect_key, get_connect_key()):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    preview = gmail_import_preview(
+        x_shopping_connect_key=x_shopping_connect_key,
+        limit=100,
+        page_token=None,
+    )
+    if preview.get("has_more"):
+        raise HTTPException(
+            status_code=409,
+            detail="Preview has additional pages; complete pagination before import.",
+        )
+
+    from decimal import Decimal, InvalidOperation
+    from hashlib import sha256
+    from app.shopping.models import (
+        ShoppingImportRun,
+        ShoppingOrder,
+        ShoppingOrderEvidence,
+        ShoppingOrderItem,
+    )
+
+    orders = preview.get("normalized_orders", [])
+    Session = create_session_factory()
+    created_orders = 0
+    skipped_orders = 0
+    created_items = 0
+    created_evidence = 0
+
+    try:
+        with Session() as session:
+            with session.begin():
+                connection = session.scalar(
+                    select(ShoppingSourceConnection)
+                    .where(
+                        ShoppingSourceConnection.provider == "gmail",
+                        ShoppingSourceConnection.status == "connected",
+                    )
+                    .with_for_update()
+                )
+                if connection is None:
+                    raise HTTPException(status_code=409, detail="Gmail is not connected")
+
+                run = ShoppingImportRun(
+                    source_connection_id=connection.id,
+                    status="running",
+                    lookback_months=24,
+                    messages_scanned=preview.get("scanned", 0),
+                )
+                session.add(run)
+                session.flush()
+
+                for source_order in orders:
+                    order_number = source_order.get("order_number")
+                    if not order_number:
+                        continue
+                    deduplication_key = "sha256:" + sha256(
+                        f"allegro:{connection.id}:{order_number}".encode("utf-8")
+                    ).hexdigest()
+                    existing = session.scalar(
+                        select(ShoppingOrder).where(
+                            ShoppingOrder.source_connection_id == connection.id,
+                            (
+                                (ShoppingOrder.source_order_id == order_number)
+                                | (ShoppingOrder.deduplication_key == deduplication_key)
+                            ),
+                        )
+                    )
+                    if existing is not None:
+                        skipped_orders += 1
+                        continue
+
+                    ordered_at = None
+                    raw_date = source_order.get("order_date")
+                    if isinstance(raw_date, str) and raw_date.strip():
+                        try:
+                            ordered_at = datetime.fromisoformat(
+                                raw_date.replace("Z", "+00:00")
+                            )
+                        except ValueError:
+                            ordered_at = None
+
+                    def money(value):
+                        if value is None or value == "":
+                            return None
+                        try:
+                            return Decimal(str(value)).quantize(Decimal("0.01"))
+                        except (InvalidOperation, ValueError):
+                            return None
+
+                    order = ShoppingOrder(
+                        source_connection_id=connection.id,
+                        source_order_id=order_number,
+                        deduplication_key=deduplication_key,
+                        ordered_at=ordered_at,
+                        seller_name=source_order.get("seller"),
+                        currency=(source_order.get("currency") or "PLN")[:3].upper(),
+                        total_amount=money(source_order.get("total")),
+                        unallocated_amount=money(source_order.get("unallocated_amount")),
+                        status="unknown",
+                        needs_review=bool(
+                            money(source_order.get("unallocated_amount"))
+                            and money(source_order.get("unallocated_amount")) != Decimal("0.00")
+                        ),
+                    )
+                    session.add(order)
+                    session.flush()
+                    created_orders += 1
+
+                    for product in source_order.get("products", []):
+                        quantity = Decimal(str(product.get("quantity") or "1"))
+                        unit_price = money(product.get("unit_price"))
+                        line_total = (
+                            (unit_price * quantity).quantize(Decimal("0.01"))
+                            if unit_price is not None else None
+                        )
+                        session.add(
+                            ShoppingOrderItem(
+                                order_id=order.id,
+                                title=(product.get("name") or "Unknown product")[:1000],
+                                quantity=quantity,
+                                unit_price=unit_price,
+                                line_total=line_total,
+                                product_url=product.get("product_url"),
+                                condition="new",
+                            )
+                        )
+                        created_items += 1
+
+                    for message_id in source_order.get("source_message_ids", []):
+                        evidence_exists = session.scalar(
+                            select(ShoppingOrderEvidence.id).where(
+                                ShoppingOrderEvidence.source_connection_id == connection.id,
+                                ShoppingOrderEvidence.external_reference == message_id,
+                            )
+                        )
+                        if evidence_exists is None:
+                            session.add(
+                                ShoppingOrderEvidence(
+                                    order_id=order.id,
+                                    source_connection_id=connection.id,
+                                    evidence_type="gmail_message",
+                                    external_reference=message_id,
+                                )
+                            )
+                            created_evidence += 1
+
+                run.orders_created = created_orders
+                run.orders_updated = 0
+                run.messages_skipped = skipped_orders
+                run.status = "completed"
+                run.finished_at = datetime.now(timezone.utc)
+                connection.last_synced_at = datetime.now(timezone.utc)
+
+        return {
+            "status": "completed",
+            "account": connection.account_label,
+            "import_run_id": run.id,
+            "orders_found": len(orders),
+            "orders_created": created_orders,
+            "orders_skipped_existing": skipped_orders,
+            "products_created": created_items,
+            "evidence_created": created_evidence,
+            "database_writes": True,
+            "note": "Unallocated amounts are stored separately on the order; no cost category is inferred.",
+        }
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Gmail import failed exception_type=%s", type(exc).__name__)
+        raise HTTPException(
+            status_code=500,
+            detail="Gmail import failed; transaction rolled back. Check application logs.",
+        ) from exc
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/connections/gmail", tags=["gmail-connection"])
@@ -749,6 +929,7 @@ router = APIRouter(prefix="/api/connections/gmail", tags=["gmail-connection"])
 # Register the preview route on the router exported by this module.
 router.add_api_route("/preview", gmail_import_preview, methods=["GET"])
 router.add_api_route("/import-dry-run", gmail_import_dry_run, methods=["GET"])
+router.add_api_route("/import", gmail_import_execute, methods=["POST"])
 
 
 def _log_oauth_config_fingerprint(event: str) -> None:
