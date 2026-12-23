@@ -1,10 +1,12 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  CalendarDays, Check, ChevronDown, Clock3, Mic, PackageCheck, Search, ShoppingBag, Sparkles, X,
+  CalendarDays, Check, ChevronDown, Clock3, LogIn, LogOut, Mic, PackageCheck, Search, ShoppingBag, Sparkles, X,
 } from "lucide-react";
 
 type SourceId = "allegro" | "amazon" | "olx" | "zalando" | "producer" | "other";
 type Lookback = "24" | "all";
+type AuthState = { status: "loading" | "signed-out" | "signed-in" | "error"; email?: string };
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "https://ai-shopping-agent-production.up.railway.app").replace(/\/$/, "");
 const SOURCES: { id: SourceId; label: string; detail: string }[] = [
   { id: "allegro", label: "Allegro", detail: "Marketplace" },
   { id: "amazon", label: "Amazon", detail: "Marketplace" },
@@ -45,6 +47,54 @@ export default function ShoppingApp() {
   const [error, setError] = useState("");
   const [prepared, setPrepared] = useState(false);
   const [recognition, setRecognition] = useState<BrowserSpeechRecognition | null>(null);
+  const [auth, setAuth] = useState<AuthState>({ status: "loading" });
+  const [authMessage, setAuthMessage] = useState("");
+
+  const refreshAuth = async () => {
+    try {
+      const response = await fetch(API_BASE_URL + "/api/auth/me", { credentials: "include" });
+      if (response.status === 401) {
+        setAuth({ status: "signed-out" });
+        return;
+      }
+      if (!response.ok) throw new Error("Auth status unavailable");
+      const data = await response.json() as { authenticated: boolean; email?: string };
+      setAuth(data.authenticated && data.email
+        ? { status: "signed-in", email: data.email }
+        : { status: "signed-out" });
+    } catch {
+      setAuth({ status: "error" });
+      setAuthMessage("Nie udało się sprawdzić sesji. Odśwież stronę lub spróbuj ponownie.");
+    }
+  };
+
+  useEffect(() => {
+    void refreshAuth();
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("login") === "success") {
+      setAuthMessage("Logowanie Google zakończone powodzeniem.");
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
+
+  const startGoogleLogin = () => {
+    window.location.assign(API_BASE_URL + "/api/auth/google");
+  };
+
+  const logout = async () => {
+    setAuthMessage("");
+    try {
+      const response = await fetch(API_BASE_URL + "/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+      });
+      if (!response.ok && response.status !== 204) throw new Error("Logout failed");
+      setAuth({ status: "signed-out" });
+      setAuthMessage("Wylogowano.");
+    } catch {
+      setAuthMessage("Nie udało się wylogować. Spróbuj ponownie.");
+    }
+  };
 
   const toggleSource = (id: SourceId) => {
     setSelectedSources((current) => current.includes(id) ? current.filter((source) => source !== id) : [...current, id]);
@@ -101,8 +151,19 @@ export default function ShoppingApp() {
           <span className="brand-mark"><ShoppingBag size={21} strokeWidth={2.2} /></span>
           <span>shopping<span className="brand-light">agent</span></span>
         </a>
-        <span className="beta-pill"><span /> WERSJA ROBOCZA</span>
+        <div className="topbar-actions">
+          {auth.status === "loading" && <span className="auth-status">Sprawdzam sesję…</span>}
+          {auth.status === "signed-in" && <>
+            <span className="auth-status signed-in">{auth.email}</span>
+            <button className="auth-button secondary" type="button" onClick={logout}><LogOut size={15} /> Wyloguj</button>
+          </>}
+          {(auth.status === "signed-out" || auth.status === "error") && (
+            <button className="auth-button" type="button" onClick={startGoogleLogin}><LogIn size={16} /> Zaloguj przez Google</button>
+          )}
+          <span className="beta-pill"><span /> WERSJA ROBOCZA</span>
+        </div>
       </header>
+      {authMessage && <p className="auth-message" role="status">{authMessage}</p>}
       <section className="intro">
         <div className="eyebrow"><Sparkles size={14} /> TWÓJ ASYSTENT ZAKUPOWY</div>
         <h1>Znajdź to,<br /><em>czego szukasz.</em></h1>
