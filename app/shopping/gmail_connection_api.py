@@ -349,7 +349,7 @@ def _normalize_allegro_orders(messages: list[dict]) -> list[dict]:
                 {
                     "order_number": order_number,
                     "order_date": order.get("orderDate"),
-                    "seller": (order.get("seller") or {}).get("name")
+                    "seller": html.unescape((order.get("seller") or {}).get("name", ""))
                     if isinstance(order.get("seller"), dict) else None,
                     "total": order.get("price"),
                     "currency": order.get("priceCurrency"),
@@ -375,6 +375,7 @@ def _normalize_allegro_orders(messages: list[dict]) -> list[dict]:
                 name = product.get("name")
                 if not isinstance(name, str) or not name.strip():
                     continue
+                name = html.unescape(name)
                 quantity = (offer.get("eligibleQuantity") or {}).get("value", 1)
                 line = {
                     "name": name,
@@ -385,6 +386,29 @@ def _normalize_allegro_orders(messages: list[dict]) -> list[dict]:
                 }
                 if line not in normalized["products"]:
                     normalized["products"].append(line)
+
+    # Keep order-level totals separate from product line totals. The
+    # difference may include delivery or other fees, so do not label it
+    # as shipping without explicit evidence from the source message.
+    from decimal import Decimal, InvalidOperation
+
+    for normalized in orders.values():
+        product_subtotal = Decimal("0")
+        for product in normalized["products"]:
+            try:
+                product_subtotal += Decimal(str(product.get("unit_price") or "0")) * Decimal(
+                    str(product.get("quantity") or "1")
+                )
+            except (InvalidOperation, ValueError):
+                continue
+        try:
+            order_total = Decimal(str(normalized.get("total") or "0"))
+            difference = order_total - product_subtotal
+            normalized["products_subtotal"] = str(product_subtotal.quantize(Decimal("0.01")))
+            normalized["unallocated_amount"] = str(difference.quantize(Decimal("0.01")))
+        except (InvalidOperation, ValueError):
+            normalized["products_subtotal"] = None
+            normalized["unallocated_amount"] = None
 
     return sorted(
         orders.values(),
