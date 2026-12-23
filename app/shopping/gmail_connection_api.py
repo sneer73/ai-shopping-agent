@@ -971,7 +971,7 @@ def gmail_forwarded_payment_preview(x_shopping_connect_key: str = Header(default
 
         cutoff = datetime.now(timezone.utc) - timedelta(days=730)
         gmail_after = cutoff.strftime("%Y/%m/%d")
-        query = f'after:{gmail_after} {subject:"zapłaciłeś" subject:"zaplaciles"}'
+        query = f'after:{gmail_after} {{subject:"zapłaciłeś" subject:"zaplaciles"}}'
         listing = requests.get(
             "https://gmail.googleapis.com/gmail/v1/users/me/messages",
             headers={"Authorization": f"Bearer {credentials.token}"},
@@ -1036,7 +1036,8 @@ def gmail_forwarded_payment_preview(x_shopping_connect_key: str = Header(default
 
 router.add_api_route("/preview", gmail_import_preview, methods=["GET"])
 router.add_api_route("/import-dry-run", gmail_import_dry_run, methods=["GET"])
-router.add_api_route("/import", gmail_import_execute, methods=["POST"])\nrouter.add_api_route("/forwarded-payment-preview", gmail_forwarded_payment_preview, methods=["GET"])
+router.add_api_route("/import", gmail_import_execute, methods=["POST"])
+router.add_api_route("/forwarded-payment-preview", gmail_forwarded_payment_preview, methods=["GET"])
 
 
 def _log_oauth_config_fingerprint(event: str) -> None:
