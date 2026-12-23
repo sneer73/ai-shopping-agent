@@ -321,6 +321,78 @@ class _ReadableEmailHTMLParser(HTMLParser):
             self.text_parts.append(data)
 
 
+def _iter_order_objects(value):
+    """Yield schema.org Order objects from nested JSON-LD containers."""
+    if isinstance(value, list):
+        for child in value:
+            yield from _iter_order_objects(child)
+    elif isinstance(value, dict):
+        types = value.get("@type", [])
+        if types == "Order" or (isinstance(types, list) and "Order" in types):
+            yield value
+        else:
+            for child in value.values():
+                if isinstance(child, (dict, list)):
+                    yield from _iter_order_objects(child)
+
+
+def _normalize_allegro_orders(messages: list[dict]) -> list[dict]:
+    """Group message evidence into one order with separate product line items."""
+    orders: dict[str, dict] = {}
+    for message in messages:
+        for order in _iter_order_objects(message.get("structured_data", [])):
+            order_number = order.get("orderNumber")
+            if not isinstance(order_number, str) or not order_number.strip():
+                continue
+            normalized = orders.setdefault(
+                order_number,
+                {
+                    "order_number": order_number,
+                    "order_date": order.get("orderDate"),
+                    "seller": (order.get("seller") or {}).get("name")
+                    if isinstance(order.get("seller"), dict) else None,
+                    "total": order.get("price"),
+                    "currency": order.get("priceCurrency"),
+                    "products": [],
+                    "source_message_ids": [],
+                },
+            )
+            message_id = message.get("message_id")
+            if message_id and message_id not in normalized["source_message_ids"]:
+                normalized["source_message_ids"].append(message_id)
+
+            offers = order.get("acceptedOffer", [])
+            if isinstance(offers, dict):
+                offers = [offers]
+            if not isinstance(offers, list):
+                continue
+            for offer in offers:
+                if not isinstance(offer, dict):
+                    continue
+                product = offer.get("itemOffered") or {}
+                if not isinstance(product, dict):
+                    continue
+                name = product.get("name")
+                if not isinstance(name, str) or not name.strip():
+                    continue
+                quantity = (offer.get("eligibleQuantity") or {}).get("value", 1)
+                line = {
+                    "name": name,
+                    "quantity": quantity,
+                    "unit_price": offer.get("price"),
+                    "currency": offer.get("priceCurrency") or order.get("priceCurrency"),
+                    "product_url": product.get("url"),
+                }
+                if line not in normalized["products"]:
+                    normalized["products"].append(line)
+
+    return sorted(
+        orders.values(),
+        key=lambda item: (item.get("order_date") or "", item["order_number"]),
+        reverse=True,
+    )
+
+
 def _extract_gmail_content(payload: dict) -> dict:
     """Extract readable text and schema.org JSON-LD from a Gmail MIME payload."""
     plain_parts: list[str] = []
@@ -466,6 +538,7 @@ def gmail_import_preview(
             results.append(item)
 
         next_page_token = listing_data.get("nextPageToken")
+        normalized_orders = _normalize_allegro_orders(results)
         return {
             "status": "preview_only",
             "account": account,
@@ -474,6 +547,9 @@ def gmail_import_preview(
             "scanned": len(message_refs),
             "limit": limit,
             "messages": results,
+            "normalized_orders": normalized_orders,
+            "normalized_order_count": len(normalized_orders),
+            "normalized_product_count": sum(len(order["products"]) for order in normalized_orders),
             "has_more": bool(next_page_token),
             "next_page_token": next_page_token,
             "persisted": False,
