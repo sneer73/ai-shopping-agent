@@ -38,7 +38,6 @@ def test_gmail_authorize_returns_provider_url_only_after_key_check(monkeypatch):
     assert response.json()["authorization_url"].startswith("https://accounts.google.com/")
 
 
-
 def test_gmail_status_requires_private_connect_key(monkeypatch):
     monkeypatch.setattr("app.shopping.gmail_connection_api.get_connect_key", lambda: "private-key")
     response = client.get("/api/connections/gmail/status")
@@ -52,7 +51,6 @@ def test_gmail_status_rejects_wrong_private_connect_key(monkeypatch):
         headers={"X-Shopping-Connect-Key": "wrong-key"},
     )
     assert response.status_code == 401
-
 
 
 def test_gmail_test_read_requires_private_connect_key(monkeypatch):
@@ -74,8 +72,6 @@ def test_gmail_import_preview_rejects_wrong_private_connect_key(monkeypatch):
         headers={"X-Shopping-Connect-Key": "wrong-key"},
     )
     assert response.status_code == 401
-
-
 
 
 def test_gmail_import_dry_run_requires_private_connect_key(monkeypatch):
@@ -121,7 +117,6 @@ def test_allegro_preview_classifier_excludes_non_purchase_messages():
         "Allegro <powiadomienia@allegro.pl>",
         "Twoja płatność się nie udała. Nie opłaciłeś produktu.",
     ) is None
-
 
 
 def test_allegro_order_normalization_groups_messages_and_preserves_line_items():
@@ -170,6 +165,7 @@ def test_allegro_order_normalization_ignores_non_order_jsonld():
         {"structured_data": [{"@type": "Product", "name": "Not an order"}]}
     ]) == []
 
+
 def test_allegro_order_normalization_separates_unallocated_order_amount():
     from app.shopping.gmail_connection_api import _normalize_allegro_orders
 
@@ -197,7 +193,6 @@ def test_allegro_order_normalization_separates_unallocated_order_amount():
     assert normalized[0]["unallocated_amount"] == "9.99"
 
 
-
 def test_gmail_import_execute_requires_private_connect_key(monkeypatch):
     monkeypatch.setattr("app.shopping.gmail_connection_api.get_connect_key", lambda: "private-key")
     response = client.post("/api/connections/gmail/import")
@@ -211,6 +206,7 @@ def test_gmail_import_execute_rejects_wrong_private_connect_key(monkeypatch):
         headers={"X-Shopping-Connect-Key": "wrong-key"},
     )
     assert response.status_code == 401
+
 
 def test_gmail_router_registers_each_endpoint_exactly_once():
     from app.shopping.gmail_connection_api import router as gmail_router
@@ -226,14 +222,18 @@ def test_gmail_router_registers_each_endpoint_exactly_once():
         "/api/connections/gmail/forwarded-payment-preview",
     ]
 
-    # Inspect the source APIRouter to detect duplicate declarations. FastAPI's
-    # app.routes may contain lazy included-router wrappers rather than each
-    # expanded route, depending on the FastAPI version.
-    router_paths = [
-        f"{gmail_router.prefix}{route.path}"
-        for route in gmail_router.routes
-        if hasattr(route, "path")
-    ]
+    # APIRouter versions may expose route.path either with or without the
+    # router prefix. Normalize both representations before checking duplicates.
+    router_paths = []
+    for route in gmail_router.routes:
+        route_path = getattr(route, "path", None)
+        if route_path is None:
+            continue
+        if route_path.startswith(gmail_router.prefix + "/"):
+            router_paths.append(route_path)
+        else:
+            router_paths.append(f"{gmail_router.prefix}{route_path}")
+
     for path in expected_paths:
         assert router_paths.count(path) == 1, (
             f"Expected exactly one Gmail router declaration for {path}, "
@@ -244,4 +244,3 @@ def test_gmail_router_registers_each_endpoint_exactly_once():
     openapi_paths = app.openapi()["paths"]
     for path in expected_paths:
         assert path in openapi_paths, f"{path} is missing from the application OpenAPI schema"
-
