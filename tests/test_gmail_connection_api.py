@@ -77,6 +77,22 @@ def test_gmail_import_preview_rejects_wrong_private_connect_key(monkeypatch):
 
 
 
+
+def test_gmail_import_dry_run_requires_private_connect_key(monkeypatch):
+    monkeypatch.setattr("app.shopping.gmail_connection_api.get_connect_key", lambda: "private-key")
+    response = client.get("/api/connections/gmail/import-dry-run")
+    assert response.status_code == 401
+
+
+def test_gmail_import_dry_run_rejects_wrong_private_connect_key(monkeypatch):
+    monkeypatch.setattr("app.shopping.gmail_connection_api.get_connect_key", lambda: "private-key")
+    response = client.get(
+        "/api/connections/gmail/import-dry-run",
+        headers={"X-Shopping-Connect-Key": "wrong-key"},
+    )
+    assert response.status_code == 401
+
+
 def test_allegro_preview_classifier_keeps_purchase_and_shipping_evidence():
     from app.shopping.gmail_connection_api import _classify_purchase_message
 
