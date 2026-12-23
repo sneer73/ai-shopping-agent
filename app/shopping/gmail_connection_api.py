@@ -100,7 +100,7 @@ def gmail_import_dry_run(x_shopping_connect_key: str = Header(default="")):
                             else None
                         ),
                         "product_url": product.get("product_url"),
-                        "condition": "new",
+                        "condition_user_confirmed": "new",
                     }
                     for product in order.get("products", [])
                 ],
@@ -129,8 +129,9 @@ def gmail_import_dry_run(x_shopping_connect_key: str = Header(default="")):
             "database_writes": False,
             "gmail_messages_read": preview.get("message_bodies_read_count", 0),
             "note": (
-                "Dry run only. Product condition is user-confirmed as new. "
-                "Unallocated order amounts are not assigned to delivery or another cost."
+                "Dry run only. Product condition is user-confirmed as new, but the current item table "
+                "does not yet persist condition. Unallocated order amounts are not assigned "
+                "to delivery or another cost."
             ),
         }
 
