@@ -138,6 +138,8 @@ class ShoppingOAuthState(Base):
 
     nonce: Mapped[str] = mapped_column(String(128), primary_key=True)
     code_verifier: Mapped[str] = mapped_column(String(128), nullable=False)
+    # Optional to preserve compatibility with the separate Gmail OAuth flow.
+    oidc_nonce: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
