@@ -148,9 +148,8 @@ def gmail_import_dry_run(x_shopping_connect_key: str = Header(default="")):
             "database_writes": False,
             "gmail_messages_read": preview.get("message_bodies_read_count", 0),
             "note": (
-                "Dry run only. Product condition is user-confirmed as new, but the current item table "
-                "does not yet persist condition. Unallocated order amounts are not assigned "
-                "to delivery or another cost."
+                "Dry run only. Product condition is user-confirmed as new and will be persisted. "
+                "Unallocated order amounts are stored separately, not assigned to a cost category."
             ),
         }
 
@@ -831,7 +830,12 @@ def gmail_import_execute(x_shopping_connect_key: str = Header(default="")):
                                 raw_date.replace("Z", "+00:00")
                             )
                         except ValueError:
-                            ordered_at = None
+                            try:
+                                ordered_at = datetime.strptime(
+                                    raw_date, "%d.%m.%Y, %H:%M"
+                                ).replace(tzinfo=timezone.utc)
+                            except ValueError:
+                                ordered_at = None
 
                     def money(value):
                         if value is None or value == "":
