@@ -169,3 +169,91 @@ def test_google_callback_returns_server_error_for_session_storage_failure(monkey
     with pytest.raises(HTTPException) as error:
         auth_api.google_callback("authorization-code", "signed-state")
     assert error.value.status_code == 500
+
+def test_google_callback_rejects_unverified_email_and_unauthorized_account(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    cases = [
+        {"nonce": "expected-oidc-nonce", "email": "blatka@gmail.com", "email_verified": False, "sub": "subject"},
+        {"nonce": "expected-oidc-nonce", "email": "someone@example.com", "email_verified": True, "sub": "subject"},
+        {"nonce": "expected-oidc-nonce", "email": "blatka@gmail.com", "email_verified": True},
+    ]
+    for profile in cases:
+        _mock_google_callback(monkeypatch, profile)
+        with pytest.raises(HTTPException) as error:
+            auth_api.google_callback("authorization-code", "signed-state")
+        assert error.value.status_code == 401
+
+
+def test_google_callback_passes_expected_audience_to_google_verifier(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    _mock_google_callback(monkeypatch, {
+        "nonce": "expected-oidc-nonce",
+        "email": "blatka@gmail.com",
+        "email_verified": True,
+        "sub": "google-subject",
+    })
+    def reject_audience(token, request, audience):
+        assert audience == "test-client"
+        raise ValueError("Invalid audience")
+    monkeypatch.setattr(auth_api.id_token, "verify_oauth2_token", reject_audience)
+
+    with pytest.raises(HTTPException) as error:
+        auth_api.google_callback("authorization-code", "signed-state")
+    assert error.value.status_code == 401
+
+
+def test_google_login_sends_oidc_nonce_to_google(monkeypatch):
+    captured = {}
+    class FakeFlow:
+        redirect_uri = None
+        def authorization_url(self, **kwargs):
+            captured.update(kwargs)
+            return "https://accounts.google.test/authorize", "returned-state"
+    class FakeFlowFactory:
+        @staticmethod
+        def from_client_config(*args, **kwargs):
+            return FakeFlow()
+
+    monkeypatch.setattr(auth_api, "get_google_client_config", lambda: {"web": {"client_id": "test-client"}})
+    monkeypatch.setattr(auth_api, "_new_state", lambda: ("signed-state", "pkce-verifier", "oidc-nonce-value"))
+    monkeypatch.setattr(auth_api, "_login_redirect_uri", lambda: "https://backend.example/api/auth/google/callback")
+    monkeypatch.setattr(auth_api, "Flow", FakeFlowFactory)
+
+    response = auth_api.google_login()
+    assert response.status_code == 302
+    assert captured["nonce"] == "oidc-nonce-value"
+    assert captured["code_challenge_method"] == "S256"
+
+
+def test_logout_rejects_foreign_origin_and_revokes_session(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    Session = _database(monkeypatch)
+    token = auth_api._issue_session("blatka@gmail.com", "google-subject")
+    monkeypatch.setenv("SHOPPING_FRONTEND_ORIGIN", "https://frontend.example")
+    client = TestClient(app)
+
+    rejected = client.post(
+        "/api/auth/logout",
+        headers={"Origin": "https://attacker.example"},
+        cookies={auth_api.SESSION_COOKIE: token},
+    )
+    assert rejected.status_code == 403
+    with Session() as session:
+        assert session.get(ShoppingUserSession, auth_api._hash_session_token(token)) is not None
+
+    accepted = client.post(
+        "/api/auth/logout",
+        headers={"Origin": "https://frontend.example"},
+        cookies={auth_api.SESSION_COOKIE: token},
+    )
+    assert accepted.status_code == 204
+    assert auth_api.SESSION_COOKIE in accepted.headers.get("set-cookie", "")
+    with Session() as session:
+        assert session.get(ShoppingUserSession, auth_api._hash_session_token(token)) is None
+
