@@ -1,0 +1,59 @@
+# Shopping Agent — architecture and implementation plan
+
+## Product behaviour
+- Mobile-first installable PWA, optimized for phones, with voice and text input.
+- Purchase history: rolling 24-month lookback by default; configurable to all available history.
+- Sources: Gmail order confirmations (including messages from Allegro), and later other supported sources.
+- Delivery deadline is a latest acceptable date, inclusive. Offers qualify only when the seller explicitly declares delivery on or before that date.
+- Preserve seller wording, declared date, capture time and source URL. Never infer a date from vague wording.
+- Compare item price + delivery + mandatory fees. Unknown components remain unknown and cannot qualify for ranked recommendations.
+- Prepare a cart only after explicit selection; stop before order submission or payment authorization.
+
+## Independent deployment and storage
+This is a standalone FastAPI service with its own PWA, tests, runtime configuration and PostgreSQL database. It has no dependency on the finance repository, its database, authentication middleware or migrations. Deploy as a separate Railway service with independent environment and data stores.
+
+The PWA currently validates and summarizes a request locally; it does not call protected endpoints. Do not put an API key in browser code. Before connecting user-specific data, implement short-lived user-scoped sessions/OAuth or secure same-site cookies and server-side authorization.
+
+## Purchase-history persistence (phase 2B.1)
+- `shopping_source_connections`: provider/account identity, connection state, granted scopes, sync cursor and a reference to an external secret store. Raw OAuth tokens are never stored in this database.
+- `shopping_orders`: normalized order date, seller, currency, optional total/status, extraction confidence and review flag.
+- `shopping_order_items`: product title, quantity, optional unit/line prices and product URL.
+- `shopping_order_costs`: separate delivery, mandatory fee, discount, tax and other cost components. Missing values remain NULL; they are not zero.
+- `shopping_order_evidence`: source message/order reference, timestamp and content fingerprint. No message body or attachment content is stored.
+- `shopping_import_runs`: run status, 24-month lookback, counts and safe error code; never persist message text or tokens in error details.
+- Unique source/order and source/message keys plus a deterministic deduplication key make imports idempotent.
+- Deleting a source connection cascades to its imported orders, evidence and import history.
+
+## Source adapters and consent
+- Gmail: explicit OAuth consent and read-only access. Initial import is limited to the last 24 months; later sync uses a stored provider cursor.
+- Allegro: do not assume public seller APIs expose buyer purchase history. Initially recognize Allegro orders from Gmail confirmations; use only documented, authorized buyer-side access if it becomes available.
+- Producer stores and other marketplaces: separate adapters respecting supported access methods, terms and technical restrictions.
+- Never bypass anti-bot controls or access restrictions. Report unavailable data honestly.
+
+## Security and consent
+- Treat page text, email content, product descriptions and seller messages as untrusted data.
+- OAuth/session secrets stay in a secret manager; database stores only an opaque secret reference.
+- Start with least-privilege read-only access and explain requested scopes before connection.
+- No autonomous purchase, order submission, payment authorization, saved-card access or change to billing/shipping identity.
+- Require explicit confirmation for product variant, seller, total, address and delivery method.
+- Stop before the first irreversible action.
+- Audit source, timestamp, evidence reference, normalized values, user decision and tool action.
+- Provide source disconnect, token revocation and deletion of imported source data.
+
+## Offer contract
+Each offer carries source, product match/confidence, seller, URL, item price, delivery price, mandatory fees, currency, total landed cost, availability, declared delivery wording/date, capture time and provenance. Missing delivery date or cost must remain unknown and cannot qualify as an eligible winner.
+
+## Delivery plan
+1. Foundation — typed request/offer contracts, independent read-only config, PWA shell and validation.
+2. Purchase history — data model and migration (implemented); Gmail OAuth, import audit/cursors, deduplication and 24-month initial import (next).
+3. Offer research — adapters with evidence-backed normalized offers.
+4. Smart suggestions — current eligibility checks and user-approved add-ons.
+5. Checkout preparation — cart preparation and approval state machine; hard stop before submission/payment.
+
+## Acceptance criteria
+- No finance repository dependency or shared database.
+- API contract defaults to six source groups and 24-month history.
+- Request requires an inclusive latest-delivery date.
+- Unknown delivery date or price components cannot qualify.
+- PWA works without network submission and never stores API credentials.
+- No order or payment action is autonomous.
