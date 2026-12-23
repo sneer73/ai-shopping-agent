@@ -477,8 +477,155 @@ def _iter_order_objects(value):
                     yield from _iter_order_objects(child)
 
 
+def _parse_polish_order_date(text: str) -> str | None:
+    """Parse the purchase date embedded in a forwarded Polish Allegro email."""
+    months = {
+        "stycznia": 1, "lutego": 2, "marca": 3, "kwietnia": 4,
+        "maja": 5, "czerwca": 6, "lipca": 7, "sierpnia": 8,
+        "września": 9, "października": 10, "listopada": 11, "grudnia": 12,
+    }
+    match = re.search(
+        r"\bz dnia\s+(\d{1,2})\s+([a-ząćęłńóśźż]+)\s+(\d{4}),\s*(\d{1,2}):(\d{2})",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        return None
+    day, month_name, year, hour, minute = match.groups()
+    month = months.get(month_name.casefold())
+    if month is None:
+        return None
+    try:
+        return datetime(
+            int(year), month, int(day), int(hour), int(minute)
+        ).strftime("%d.%m.%Y, %H:%M")
+    except ValueError:
+        return None
+
+
+def _parse_polish_money(value: str) -> str | None:
+    """Convert a Polish zł amount to a decimal string without guessing."""
+    from decimal import Decimal, InvalidOperation
+
+    normalized = re.sub(r"\s+", "", value).replace(",", ".")
+    try:
+        return str(Decimal(normalized).quantize(Decimal("0.01")))
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _normalize_forwarded_allegro_message(message: dict) -> list[dict]:
+    """Extract seller-specific orders and products from a forwarded plain-text email."""
+    body = message.get("body_text")
+    if not isinstance(body, str) or not body.strip():
+        return []
+
+    # Proton's forwarded-message representation prefixes quoted lines with ">". 
+    lines = [
+        re.sub(r"^\s*>\s?", "", line).strip()
+        for line in body.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    ]
+    clean_body = "\n".join(lines)
+    order_date = _parse_polish_order_date(clean_body)
+    message_id = message.get("message_id")
+
+    seller_markers = list(re.finditer(
+        r"(?im)^\s*od\s+([^\r\n]+?)\s*$",
+        clean_body,
+    ))
+    normalized_orders = []
+
+    for index, marker in enumerate(seller_markers):
+        block_start = marker.end()
+        block_end = seller_markers[index + 1].start() if index + 1 < len(seller_markers) else len(clean_body)
+        block = clean_body[block_start:block_end]
+        seller = html.unescape(marker.group(1)).strip()
+
+        order_match = re.search(
+            r"/moje-allegro/zakupy/kupione/([0-9a-fA-F-]{36})(?:[?/)])",
+            block,
+        )
+        if not order_match:
+            continue
+        order_number = order_match.group(1)
+
+        product_links = list(re.finditer(
+            r"\[(?P<name>[^\]]+)\]\((?P<url>https?://[^)\s]+/oferta/[^)\s]+)\)",
+            block,
+            flags=re.IGNORECASE,
+        ))
+        products = []
+        for product_index, product_match in enumerate(product_links):
+            name = html.unescape(product_match.group("name")).strip()
+            product_url = html.unescape(product_match.group("url"))
+            next_product_start = (
+                product_links[product_index + 1].start()
+                if product_index + 1 < len(product_links)
+                else len(block)
+            )
+            product_section = block[product_match.end():next_product_start]
+            product_section = re.split(
+                r"(?im)^\s*(?:Metoda dostawy|Przejdź do Szczegółów zakupu|Masz wątpliwości)",
+                product_section,
+                maxsplit=1,
+            )[0]
+
+            quantity = 1
+            unit_price = None
+            quantity_match = re.search(
+                r"(?<!\d)(\d+)\s*[×x]\s*([\d\s]+[,.]\d{2})\s*zł",
+                product_section,
+                flags=re.IGNORECASE,
+            )
+            if quantity_match:
+                quantity = int(quantity_match.group(1))
+                unit_price = _parse_polish_money(quantity_match.group(2))
+            else:
+                amount_match = re.search(
+                    r"([\d\s]+[,.]\d{2})\s*zł",
+                    product_section,
+                    flags=re.IGNORECASE,
+                )
+                if amount_match:
+                    unit_price = _parse_polish_money(amount_match.group(1))
+
+            # An item without a visible price is not safe to import as a priced line.
+            if unit_price is None:
+                continue
+            products.append({
+                "name": name,
+                "quantity": str(quantity),
+                "unit_price": unit_price,
+                "currency": "PLN",
+                "product_url": product_url,
+            })
+
+        if not products:
+            continue
+
+        from decimal import Decimal
+
+        products_subtotal = sum(
+            Decimal(product["unit_price"]) * Decimal(product["quantity"])
+            for product in products
+        ).quantize(Decimal("0.01"))
+        normalized_orders.append({
+            "order_number": order_number,
+            "order_date": order_date,
+            "seller": seller,
+            "total": str(products_subtotal),
+            "currency": "PLN",
+            "products": products,
+            "source_message_ids": [message_id] if message_id else [],
+            "products_subtotal": str(products_subtotal),
+            "unallocated_amount": "0.00",
+        })
+
+    return normalized_orders
+
+
 def _normalize_allegro_orders(messages: list[dict]) -> list[dict]:
-    """Group message evidence into one order with separate product line items."""
+    """Normalize schema.org orders and forwarded plain-text purchase confirmations."""
     orders: dict[str, dict] = {}
     for message in messages:
         for order in _iter_order_objects(message.get("structured_data", [])):
@@ -528,9 +675,26 @@ def _normalize_allegro_orders(messages: list[dict]) -> list[dict]:
                 if line not in normalized["products"]:
                     normalized["products"].append(line)
 
-    # Keep order-level totals separate from product line totals. The
-    # difference may include delivery or other fees, so do not label it
-    # as shipping without explicit evidence from the source message.
+    # Forwarded Proton messages often have no JSON-LD. Parse their readable text as
+    # a fallback, preserving the original schema.org path for native Allegro emails.
+    for message in messages:
+        for forwarded_order in _normalize_forwarded_allegro_message(message):
+            order_number = forwarded_order["order_number"]
+            normalized = orders.setdefault(order_number, forwarded_order)
+            if normalized is not forwarded_order:
+                for key in ("order_date", "seller", "total", "currency"):
+                    if not normalized.get(key) and forwarded_order.get(key):
+                        normalized[key] = forwarded_order[key]
+                for product in forwarded_order["products"]:
+                    if product not in normalized["products"]:
+                        normalized["products"].append(product)
+                for message_id in forwarded_order["source_message_ids"]:
+                    if message_id not in normalized["source_message_ids"]:
+                        normalized["source_message_ids"].append(message_id)
+
+    # Keep order-level totals separate from product line totals. The difference
+    # may include delivery or other fees, so do not label it as shipping without
+    # explicit evidence from the source message.
     from decimal import Decimal, InvalidOperation
 
     for normalized in orders.values():
@@ -544,6 +708,10 @@ def _normalize_allegro_orders(messages: list[dict]) -> list[dict]:
                 continue
         try:
             order_total = Decimal(str(normalized.get("total") or "0"))
+            # Plain-text forwarded orders have no schema.org order total. Their
+            # product lines are the defensible subtotal; delivery stays unallocated.
+            if normalized.get("unallocated_amount") == "0.00" and not normalized.get("total"):
+                order_total = product_subtotal
             difference = order_total - product_subtotal
             normalized["products_subtotal"] = str(product_subtotal.quantize(Decimal("0.01")))
             normalized["unallocated_amount"] = str(difference.quantize(Decimal("0.01")))
@@ -556,7 +724,6 @@ def _normalize_allegro_orders(messages: list[dict]) -> list[dict]:
         key=lambda item: (item.get("order_date") or "", item["order_number"]),
         reverse=True,
     )
-
 
 def _extract_gmail_content(payload: dict) -> dict:
     """Extract readable text and schema.org JSON-LD from a Gmail MIME payload."""
