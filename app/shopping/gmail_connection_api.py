@@ -775,6 +775,8 @@ def gmail_import_execute(x_shopping_connect_key: str = Header(default="")):
     skipped_orders = 0
     created_items = 0
     created_evidence = 0
+    imported_account = None
+    import_run_id = None
 
     try:
         with Session() as session:
@@ -790,6 +792,7 @@ def gmail_import_execute(x_shopping_connect_key: str = Header(default="")):
                 if connection is None:
                     raise HTTPException(status_code=409, detail="Gmail is not connected")
 
+                imported_account = connection.account_label
                 run = ShoppingImportRun(
                     source_connection_id=connection.id,
                     status="running",
@@ -798,6 +801,7 @@ def gmail_import_execute(x_shopping_connect_key: str = Header(default="")):
                 )
                 session.add(run)
                 session.flush()
+                import_run_id = run.id
 
                 for source_order in orders:
                     order_number = source_order.get("order_number")
@@ -896,15 +900,15 @@ def gmail_import_execute(x_shopping_connect_key: str = Header(default="")):
 
                 run.orders_created = created_orders
                 run.orders_updated = 0
-                run.messages_skipped = skipped_orders
+                run.messages_skipped = 0
                 run.status = "completed"
                 run.finished_at = datetime.now(timezone.utc)
                 connection.last_synced_at = datetime.now(timezone.utc)
 
         return {
             "status": "completed",
-            "account": connection.account_label,
-            "import_run_id": run.id,
+            "account": imported_account,
+            "import_run_id": import_run_id,
             "orders_found": len(orders),
             "orders_created": created_orders,
             "orders_skipped_existing": skipped_orders,
