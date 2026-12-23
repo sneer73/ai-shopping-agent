@@ -90,3 +90,81 @@ def test_oauth_state_rejects_tampered_state(monkeypatch):
     import pytest
     with pytest.raises(ValueError):
         auth_api._consume_state(state + "tampered")
+
+
+def _mock_google_callback(monkeypatch, profile):
+    class Credentials:
+        id_token = "fake-id-token"
+
+    class FakeFlow:
+        credentials = Credentials()
+
+        def fetch_token(self, **kwargs):
+            assert kwargs == {"code": "authorization-code"}
+
+    class FakeFlowFactory:
+        @staticmethod
+        def from_client_config(*args, **kwargs):
+            return FakeFlow()
+
+    monkeypatch.setattr(auth_api, "_consume_state", lambda state: ("pkce-verifier", "expected-oidc-nonce"))
+    monkeypatch.setattr(auth_api, "get_google_client_config", lambda: {"web": {"client_id": "test-client"}})
+    monkeypatch.setattr(auth_api, "_login_redirect_uri", lambda: "https://backend.example/api/auth/google/callback")
+    monkeypatch.setattr(auth_api, "get_allowed_google_email", lambda: "blatka@gmail.com")
+    monkeypatch.setattr(auth_api, "Flow", FakeFlowFactory)
+    monkeypatch.setattr(auth_api.id_token, "verify_oauth2_token", lambda *args, **kwargs: profile)
+    monkeypatch.setenv("SHOPPING_FRONTEND_ORIGIN", "https://frontend.example")
+
+
+def test_google_callback_accepts_matching_oidc_nonce_and_sets_secure_cookie(monkeypatch):
+    _mock_google_callback(monkeypatch, {
+        "nonce": "expected-oidc-nonce",
+        "email": "blatka@gmail.com",
+        "email_verified": True,
+        "sub": "google-subject",
+    })
+    monkeypatch.setattr(auth_api, "_issue_session", lambda email, sub: "opaque-session-token")
+
+    response = auth_api.google_callback("authorization-code", "signed-state")
+
+    assert response.status_code == 303
+    set_cookie = next(value.decode() for key, value in response.raw_headers if key.lower() == b"set-cookie")
+    assert "HttpOnly" in set_cookie
+    assert "Secure" in set_cookie
+    assert "SameSite=lax" in set_cookie
+    assert "Path=/" in set_cookie
+
+
+def test_google_callback_rejects_mismatched_oidc_nonce(monkeypatch):
+    _mock_google_callback(monkeypatch, {
+        "nonce": "wrong-nonce",
+        "email": "blatka@gmail.com",
+        "email_verified": True,
+        "sub": "google-subject",
+    })
+
+    import pytest
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as error:
+        auth_api.google_callback("authorization-code", "signed-state")
+    assert error.value.status_code == 401
+
+
+def test_google_callback_returns_server_error_for_session_storage_failure(monkeypatch):
+    _mock_google_callback(monkeypatch, {
+        "nonce": "expected-oidc-nonce",
+        "email": "blatka@gmail.com",
+        "email_verified": True,
+        "sub": "google-subject",
+    })
+
+    def fail_session(*args, **kwargs):
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(auth_api, "_issue_session", fail_session)
+
+    import pytest
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as error:
+        auth_api.google_callback("authorization-code", "signed-state")
+    assert error.value.status_code == 500
