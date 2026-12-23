@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import Request
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from app.db.base import Base
 from app.shopping import auth_api
@@ -23,7 +24,11 @@ def _request_with_cookie(token: str) -> Request:
 
 
 def _database(monkeypatch):
-    engine = create_engine("sqlite://")
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine, expire_on_commit=False)
     monkeypatch.setattr(auth_api, "create_session_factory", lambda: Session)
