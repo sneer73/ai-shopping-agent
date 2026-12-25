@@ -1,4 +1,4 @@
-const CACHE_NAME = "shopping-agent-shell-v1";
+const CACHE_NAME = "shopping-agent-shell-v2";
 const CACHE_PREFIX = "shopping-agent-shell-";
 const APP_SHELL = ["./", "./index.html", "./manifest.webmanifest", "./shopping-icon.svg"];
 
