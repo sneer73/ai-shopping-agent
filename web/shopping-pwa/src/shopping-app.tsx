@@ -50,18 +50,28 @@ export default function ShoppingApp() {
   const [auth, setAuth] = useState<AuthState>({ status: "loading" });
   const [authMessage, setAuthMessage] = useState("");
 
-  const refreshAuth = async () => {
+  const refreshAuth = async (retryUnauthorized = false) => {
     try {
-      const response = await fetch(API_BASE_URL + "/api/auth/me", { credentials: "include" });
-      if (response.status === 401) {
-        setAuth({ status: "signed-out" });
+      // The session cookie may become available just after the OAuth callback
+      // redirects back to the PWA. Retry a few times only on that return path.
+      const attempts = retryUnauthorized ? 4 : 1;
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
+        const response = await fetch(API_BASE_URL + "/api/auth/me", { credentials: "include" });
+        if (response.status === 401) {
+          if (attempt + 1 < attempts) {
+            await new Promise((resolve) => window.setTimeout(resolve, 300));
+            continue;
+          }
+          setAuth({ status: "signed-out" });
+          return;
+        }
+        if (!response.ok) throw new Error("Auth status unavailable");
+        const data = await response.json() as { authenticated: boolean; email?: string };
+        setAuth(data.authenticated && data.email
+          ? { status: "signed-in", email: data.email }
+          : { status: "signed-out" });
         return;
       }
-      if (!response.ok) throw new Error("Auth status unavailable");
-      const data = await response.json() as { authenticated: boolean; email?: string };
-      setAuth(data.authenticated && data.email
-        ? { status: "signed-in", email: data.email }
-        : { status: "signed-out" });
     } catch {
       setAuth({ status: "error" });
       setAuthMessage("Nie udało się sprawdzić sesji. Odśwież stronę lub spróbuj ponownie.");
@@ -69,12 +79,13 @@ export default function ShoppingApp() {
   };
 
   useEffect(() => {
-    void refreshAuth();
     const params = new URLSearchParams(window.location.search);
-    if (params.get("login") === "success") {
+    const returnedFromGoogle = params.get("login") === "success";
+    if (returnedFromGoogle) {
       setAuthMessage("Logowanie Google zakończone powodzeniem.");
       window.history.replaceState({}, "", window.location.pathname);
     }
+    void refreshAuth(returnedFromGoogle);
   }, []);
 
   const startGoogleLogin = () => {
