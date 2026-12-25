@@ -137,7 +137,7 @@ def test_google_callback_accepts_matching_oidc_nonce_and_sets_secure_cookie(monk
     cookie_lower = set_cookie.lower()
     assert "httponly" in cookie_lower
     assert "secure" in cookie_lower
-    assert "samesite=lax" in cookie_lower
+    assert "samesite=none" in cookie_lower
     assert "path=/" in cookie_lower
 
 

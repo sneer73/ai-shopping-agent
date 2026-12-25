@@ -6,7 +6,7 @@ import {
 type SourceId = "allegro" | "amazon" | "olx" | "zalando" | "producer" | "other";
 type Lookback = "24" | "all";
 type AuthState = { status: "loading" | "signed-out" | "signed-in" | "error"; email?: string };
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "https://ai-shopping-agent-production.up.railway.app").replace(/\/$/, "");
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const SOURCES: { id: SourceId; label: string; detail: string }[] = [
   { id: "allegro", label: "Allegro", detail: "Marketplace" },
   { id: "amazon", label: "Amazon", detail: "Marketplace" },
