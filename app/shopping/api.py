@@ -1,20 +1,87 @@
+import calendar
 import hmac
-from fastapi import APIRouter, Header, HTTPException, Query
-from sqlalchemy import func, select
+from datetime import datetime, timezone
+from fastapi import APIRouter, Header, HTTPException, Query, Request
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import selectinload
 
 from app.db.session import create_session_factory
-from app.shopping.models import ShoppingOrder
+from app.shopping.auth_api import _session_payload
+from app.shopping.models import ShoppingOrder, ShoppingOrderItem
 from app.shopping.oauth_config import get_connect_key
 from app.shopping.schemas import DEFAULT_SOURCES, ShoppingPolicy
 
 router = APIRouter(prefix="/api/shopping", tags=["shopping"])
 
 
+def _months_ago(value: datetime, months: int) -> datetime:
+    month_index = value.year * 12 + value.month - 1 - months
+    year, month_zero_based = divmod(month_index, 12)
+    month = month_zero_based + 1
+    day = min(value.day, calendar.monthrange(year, month)[1])
+    return value.replace(year=year, month=month, day=day)
+
+
 @router.get("/config", response_model=ShoppingPolicy)
 def shopping_config() -> ShoppingPolicy:
     """Expose the effective, read-only Shopping Agent policy."""
     return ShoppingPolicy(sources=tuple(DEFAULT_SOURCES))
+
+
+@router.get("/history/search")
+def search_purchase_history(
+    request: Request,
+    q: str = Query(min_length=1, max_length=200),
+    history_lookback_months: int | None = Query(default=24, ge=1, le=240),
+    limit: int = Query(default=50, ge=1, le=100),
+):
+    """Search previously imported order items for the signed-in user."""
+    if not _session_payload(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    terms = [term for term in q.strip().split() if term]
+    if not terms:
+        raise HTTPException(status_code=422, detail="Search query is empty")
+
+    filters = [ShoppingOrderItem.title.ilike(f"%{term}%") for term in terms]
+    statement = (
+        select(ShoppingOrderItem, ShoppingOrder)
+        .join(ShoppingOrder, ShoppingOrder.id == ShoppingOrderItem.order_id)
+        .where(and_(*filters))
+        .order_by(ShoppingOrder.ordered_at.desc().nullslast(), ShoppingOrder.id.desc())
+        .limit(limit)
+    )
+    if history_lookback_months is not None:
+        cutoff = _months_ago(datetime.now(timezone.utc), history_lookback_months)
+        statement = statement.where(
+            (ShoppingOrder.ordered_at.is_(None)) | (ShoppingOrder.ordered_at >= cutoff)
+        )
+
+    session_factory = create_session_factory()
+    with session_factory() as session:
+        rows = session.execute(statement).all()
+        return {
+            "query": q,
+            "history_lookback_months": history_lookback_months,
+            "total": len(rows),
+            "matches": [
+                {
+                    "item_id": item.id,
+                    "title": item.title,
+                    "quantity": str(item.quantity),
+                    "unit_price": str(item.unit_price) if item.unit_price is not None else None,
+                    "line_total": str(item.line_total) if item.line_total is not None else None,
+                    "currency": order.currency,
+                    "condition": item.condition,
+                    "product_url": item.product_url,
+                    "order_id": order.id,
+                    "ordered_at": order.ordered_at.isoformat() if order.ordered_at else None,
+                    "seller_name": order.seller_name,
+                    "order_status": order.status,
+                }
+                for item, order in rows
+            ],
+        }
 
 
 @router.get("/orders")
