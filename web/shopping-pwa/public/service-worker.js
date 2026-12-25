@@ -1,4 +1,4 @@
-const CACHE_NAME = "shopping-agent-shell-v2";
+const CACHE_NAME = "shopping-agent-shell-v3";
 const CACHE_PREFIX = "shopping-agent-shell-";
 const APP_SHELL = ["./", "./index.html", "./manifest.webmanifest", "./shopping-icon.svg"];
 
@@ -24,6 +24,18 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.includes("/api/")) return;
+  if (request.mode === "navigate" || url.pathname === "/index.html" || url.pathname === "/build-info.json") {
+    event.respondWith(
+      fetch(request, { cache: "no-store" }).then((response) => {
+        if (response.ok && url.pathname !== "/build-info.json") {
+          const copy = response.clone();
+          void caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+        }
+        return response;
+      }).catch(() => caches.match(request)),
+    );
+    return;
+  }
   event.respondWith(
     caches.match(request).then((cached) => cached || fetch(request).then((response) => {
       if (response.ok) {
