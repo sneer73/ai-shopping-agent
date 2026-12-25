@@ -161,9 +161,14 @@ def google_login():
 
 @router.get("/google/callback")
 def google_callback(code: str, state: str):
+    stage = "consume_state"
     try:
         verifier, expected_oidc_nonce = _consume_state(state)
+
+        stage = "load_google_config"
         config = get_google_client_config()
+
+        stage = "prepare_token_exchange"
         flow = Flow.from_client_config(
             config,
             scopes=LOGIN_SCOPES,
@@ -172,27 +177,49 @@ def google_callback(code: str, state: str):
             autogenerate_code_verifier=False,
         )
         flow.redirect_uri = _login_redirect_uri()
+
+        stage = "exchange_authorization_code"
         flow.fetch_token(code=code)
+
+        stage = "read_id_token"
         raw_id_token = flow.credentials.id_token
         if not raw_id_token:
             raise ValueError("Google did not return an ID token")
+
+        stage = "verify_id_token"
         profile = id_token.verify_oauth2_token(
             raw_id_token, GoogleAuthRequest(), audience=config["web"]["client_id"]
         )
+
+        stage = "validate_oidc_nonce"
         if not secrets.compare_digest(str(profile.get("nonce", "")), expected_oidc_nonce):
             raise ValueError("Invalid OIDC nonce")
+
+        stage = "authorize_google_account"
         email = str(profile.get("email", "")).strip().lower()
         if profile.get("email_verified") is not True or email != get_allowed_google_email():
             raise ValueError("Google account is not authorized")
         google_sub = str(profile.get("sub", "")).strip()
         if not google_sub:
             raise ValueError("Google account subject is missing")
+
+        stage = "create_session"
         session_token = _issue_session(email, google_sub)
     except (ValueError, GoogleAuthError, OAuth2Error, RequestException) as exc:
-        # Never expose provider details, authorization codes, tokens or state.
+        # Log only the stage and exception class; never log codes, tokens, state or provider messages.
+        logger.warning(
+            "Google sign-in rejected at stage=%s exception_type=%s",
+            stage,
+            type(exc).__name__,
+        )
         raise HTTPException(status_code=401, detail="Google sign-in failed or account is not allowed") from exc
     except Exception as exc:
-        logger.exception("Unexpected Google sign-in failure")
+        # Avoid exception messages and tracebacks here because provider errors may contain secrets.
+        logger.error(
+            "Unexpected Google sign-in failure at stage=%s exception_type=%s",
+            stage,
+            type(exc).__name__,
+        )
         raise HTTPException(status_code=500, detail="Google sign-in is temporarily unavailable") from exc
 
     frontend = required_env("SHOPPING_FRONTEND_ORIGIN").rstrip("/")
