@@ -57,6 +57,7 @@ export default function ShoppingApp() {
   const [historyMatches, setHistoryMatches] = useState<HistoryMatch[] | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
+  const [frontendRevision, setFrontendRevision] = useState("ustalam…");
 
   const refreshAuth = async (retryUnauthorized = false) => {
     try {
@@ -85,6 +86,13 @@ export default function ShoppingApp() {
       setAuthMessage("Nie udało się sprawdzić sesji. Odśwież stronę lub spróbuj ponownie.");
     }
   };
+
+  useEffect(() => {
+    fetch("/build-info.json", { cache: "no-store" })
+      .then((response) => response.ok ? response.json() as Promise<{ commit?: string }> : Promise.reject())
+      .then((info) => setFrontendRevision(info.commit && info.commit !== "unknown" ? info.commit.slice(0, 7) : "nieznany"))
+      .catch(() => setFrontendRevision("niedostępny"));
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -306,7 +314,7 @@ export default function ShoppingApp() {
       </section>}
       <footer className="footer">
         <span>SHOPPING AGENT <span className="footer-dot">·</span> PHASE 2A</span>
-        <span>WERSJA FRONTENDU: PR #15 · 41cf0eb</span>
+        <span>WERSJA FRONTENDU: {frontendRevision}</span>
         <span>Twoje zakupy. Twoje decyzje.</span>
       </footer>
     </main>
