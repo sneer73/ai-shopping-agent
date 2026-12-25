@@ -6,6 +6,11 @@ import {
 type SourceId = "allegro" | "amazon" | "olx" | "zalando" | "producer" | "other";
 type Lookback = "24" | "all";
 type AuthState = { status: "loading" | "signed-out" | "signed-in" | "error"; email?: string };
+type HistoryMatch = {
+  item_id: number; title: string; quantity: string; unit_price: string | null;
+  line_total: string | null; currency: string; condition: string; product_url: string | null;
+  order_id: number; ordered_at: string | null; seller_name: string | null; order_status: string;
+};
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const SOURCES: { id: SourceId; label: string; detail: string }[] = [
   { id: "allegro", label: "Allegro", detail: "Marketplace" },
@@ -49,6 +54,9 @@ export default function ShoppingApp() {
   const [recognition, setRecognition] = useState<BrowserSpeechRecognition | null>(null);
   const [auth, setAuth] = useState<AuthState>({ status: "loading" });
   const [authMessage, setAuthMessage] = useState("");
+  const [historyMatches, setHistoryMatches] = useState<HistoryMatch[] | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
 
   const refreshAuth = async (retryUnauthorized = false) => {
     try {
@@ -155,6 +163,27 @@ export default function ShoppingApp() {
 
   const sourceNames = SOURCES.filter((source) => selectedSources.includes(source.id)).map((source) => source.label);
 
+  const searchPurchaseHistory = async () => {
+    setHistoryLoading(true);
+    setHistoryError("");
+    setHistoryMatches(null);
+    try {
+      const params = new URLSearchParams({ q: instruction.trim() });
+      if (lookback === "24") params.set("history_lookback_months", "24");
+      const response = await fetch(API_BASE_URL + "/api/shopping/history/search?" + params.toString(), {
+        credentials: "include",
+      });
+      if (response.status === 401) throw new Error("Sesja wygasła. Zaloguj się ponownie.");
+      if (!response.ok) throw new Error("Nie udało się przeszukać historii zakupów.");
+      const data = await response.json() as { matches: HistoryMatch[] };
+      setHistoryMatches(data.matches);
+    } catch (error) {
+      setHistoryError(error instanceof Error ? error.message : "Wystąpił nieznany błąd.");
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
   return (
     <main className="app-shell">
       <header className="topbar">
@@ -257,7 +286,22 @@ export default function ShoppingApp() {
           <div className="summary-row"><span>Źródła</span><strong>{sourceNames.join(", ")}</strong></div>
           <div className="summary-row"><span>Historia</span><strong>{lookback === "24" ? "24 miesiące" : "Cała dostępna"}</strong></div>
           <div className="summary-row"><span>Termin</span><strong>{new Date(`${deadline}T12:00:00`).toLocaleDateString("pl-PL")}</strong></div>
-          <div className="notice"><strong>To jeszcze nie uruchamia wyszukiwania.</strong> W tej fazie działa formularz PWA. Podłączenie wyszukiwarki i źródeł ofert będzie kolejnym etapem.</div>
+          <div className="notice"><strong>Najpierw sprawdźmy historię zakupów.</strong> To wyszukiwanie odczytuje wcześniej zaimportowane produkty. Nie uruchamia jeszcze wyszukiwania ofert w sklepach.</div>
+          <button className="submit-button" type="button" onClick={searchPurchaseHistory} disabled={historyLoading}>
+            {historyLoading ? "Przeszukuję historię…" : "Przeszukaj historię zakupów"} <Search size={18} />
+          </button>
+          {historyError && <p className="error-message" role="alert">{historyError}</p>}
+          {historyMatches !== null && <div className="history-results" aria-live="polite">
+            <h3>Wyniki w historii zakupów: {historyMatches.length}</h3>
+            {historyMatches.length === 0
+              ? <p>Nie znaleziono pasujących produktów w wybranym zakresie historii.</p>
+              : historyMatches.map((match) => <article className="history-result" key={match.item_id}>
+                  <strong>{match.title}</strong>
+                  <p>{match.seller_name || "Sprzedawca nieznany"} · {match.ordered_at ? new Date(match.ordered_at).toLocaleDateString("pl-PL") : "Data nieznana"}</p>
+                  <p>Ilość: {match.quantity} · {match.line_total ? match.line_total + " " + match.currency : "Cena nieznana"} · Stan: {match.condition}</p>
+                  {match.product_url && <a href={match.product_url} target="_blank" rel="noreferrer">Otwórz produkt</a>}
+                </article>)}
+          </div>}
         </div>
       </section>}
       <footer className="footer">
