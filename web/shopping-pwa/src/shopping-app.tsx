@@ -262,6 +262,7 @@ export default function ShoppingApp() {
       </section>}
       <footer className="footer">
         <span>SHOPPING AGENT <span className="footer-dot">·</span> PHASE 2A</span>
+        <span>WERSJA FRONTENDU: PR #15 · 41cf0eb</span>
         <span>Twoje zakupy. Twoje decyzje.</span>
       </footer>
     </main>
