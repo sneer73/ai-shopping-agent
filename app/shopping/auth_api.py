@@ -203,7 +203,7 @@ def google_callback(code: str, state: str):
         max_age=SESSION_MAX_AGE,
         httponly=True,
         secure=True,
-        samesite="lax",
+        samesite="none",
         path="/",
     )
     return response
@@ -222,5 +222,5 @@ def auth_logout(request: Request):
     _require_same_origin(request)
     _revoke_session(request)
     response = Response(status_code=204)
-    response.delete_cookie(key=SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="lax")
+    response.delete_cookie(key=SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="none")
     return response
