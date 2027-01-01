@@ -27,9 +27,12 @@ class ProductIdentity:
 def normalize_product_text(value: str | None) -> str:
     if not value:
         return ""
+    # Polish ł/Ł do not decompose under NFKD, so transliterate them explicitly.
+    value = value.translate(str.maketrans({"ł": "l", "Ł": "l"}))
     normalized = unicodedata.normalize("NFKD", value.casefold())
     normalized = "".join(c for c in normalized if not unicodedata.combining(c))
-    normalized = re.sub(r"(?<=[a-z])(?=\\d)|(?<=\\d)(?=[a-z])", " ", normalized)
+    # Treat joined and separated number/unit forms (e.g. 400g and 400 g) alike.
+    normalized = re.sub(r"(?<=[a-z])(?=[0-9])|(?<=[0-9])(?=[a-z])", " ", normalized)
     normalized = re.sub(r"[^a-z0-9]+", " ", normalized)
     return " ".join(normalized.split())
 
