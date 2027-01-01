@@ -62,7 +62,11 @@ def _pln_price(price_text: object, extracted_price: object) -> tuple[Decimal | N
         return None, None
     amount = _decimal(extracted_price)
     if amount is None:
-    match = re.search(r"(?<!\d)(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l)\b", value, re.I)
+        match = re.search(
+            r"([0-9][0-9\\s.,]*)\\s*(?:PLN|zł)",
+            text,
+            flags=re.IGNORECASE,
+        )
         if not match:
             return None, None
         raw = match.group(1).replace(" ", "")
@@ -74,8 +78,6 @@ def _pln_price(price_text: object, extracted_price: object) -> tuple[Decimal | N
     if amount is None or amount < 0:
         return None, None
     return amount, "PLN"
-
-
 def _package_size(value: str | None) -> str | None:
     """Extract and normalize an explicit package size from a product title."""
     if not value:
