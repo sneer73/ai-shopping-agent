@@ -102,6 +102,8 @@ def _delivery_price(delivery_text: object) -> Decimal | None:
     text = str(delivery_text or "").strip()
     if not text:
         return None
+    if text.casefold() in {"free", "gratis", "bezpłatnie", "bezplatnie"}:
+        return Decimal("0")
     if re.search(r"(?:darmowa|bezpłatna|free)\s+(?:dostawa|delivery|shipping)", text, re.I):
         return Decimal("0")
     match = re.search(
