@@ -70,6 +70,7 @@ class ShoppingOrderItem(Base):
         CheckConstraint("unit_price IS NULL OR unit_price >= 0", name="ck_shopping_item_unit_price_nonnegative"),
         CheckConstraint("line_total IS NULL OR line_total >= 0", name="ck_shopping_item_line_total_nonnegative"),
         CheckConstraint("condition IN ('new', 'used', 'unknown')", name="ck_shopping_item_condition"),
+        Index("ix_shopping_item_ean_gtin", "ean_gtin"),
     )
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     order_id: Mapped[int] = mapped_column(ForeignKey("shopping_orders.id", ondelete="CASCADE"), nullable=False)
@@ -80,6 +81,13 @@ class ShoppingOrderItem(Base):
     line_total: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     product_url: Mapped[str | None] = mapped_column(Text)
     condition: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown", server_default="unknown")
+    # Optional identity attributes; NULL means the source did not provide evidence.
+    ean_gtin: Mapped[str | None] = mapped_column(String(14))
+    manufacturer: Mapped[str | None] = mapped_column(String(255))
+    brand: Mapped[str | None] = mapped_column(String(255))
+    variant: Mapped[str | None] = mapped_column(String(255))
+    package_size: Mapped[str | None] = mapped_column(String(128))
+    normalized_title: Mapped[str | None] = mapped_column(String(1000))
     order: Mapped[ShoppingOrder] = relationship(back_populates="items")
 
 
