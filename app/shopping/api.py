@@ -115,12 +115,12 @@ def search_market_offers(
         detail = "Shopping search provider is not configured" if status_code == 503 else "Shopping search provider failed"
         raise HTTPException(status_code=status_code, detail=detail) from exc
 
-    return {
-        "query": q.strip(),
-        "provider": "google_shopping",
-        "total": len(offers),
-        "offers": [
-            {
+    exact_matches = [offer for offer in offers if offer.match_quality in {"exact", "strong"}]
+    alternatives = [offer for offer in offers if offer.match_quality == "similar"]
+    excluded_count = len(offers) - len(exact_matches) - len(alternatives)
+
+    def serialize_offer(offer):
+        return {
                 "title": offer.title,
                 "seller_name": offer.seller_name,
                 "product_url": offer.product_url,
@@ -129,6 +129,7 @@ def search_market_offers(
                 "delivery_price": str(offer.delivery_price) if offer.delivery_price is not None else None,
                 "delivery_text": offer.delivery_text,
                 "product_id": offer.product_id,
+                "match_quality": offer.match_quality,
                 "availability": offer.availability,
                 "declared_delivery_date": offer.declared_delivery_date,
                 "mandatory_fees": offer.mandatory_fees,
@@ -136,8 +137,14 @@ def search_market_offers(
                     str(offer.comparable_total) if offer.comparable_total is not None else None
                 ),
             }
-            for offer in offers
-        ],
+
+    return {
+        "query": q.strip(),
+        "provider": "google_shopping",
+        "total": len(exact_matches),
+        "offers": [serialize_offer(offer) for offer in exact_matches],
+        "alternatives": [serialize_offer(offer) for offer in alternatives],
+        "excluded_count": excluded_count,
     }
 
 

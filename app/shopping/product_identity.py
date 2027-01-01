@@ -96,6 +96,10 @@ def classify_product_match(left: ProductIdentity, right: ProductIdentity) -> Pro
         package_agrees or variant_agrees or (not left.package_size and not right.package_size)
     ):
         return ProductMatch.EXACT
+
+    # Concise user queries may omit variant and package details.
+    if set(left_title.split()).issubset(set(right_title.split())):
+        return ProductMatch.STRONG
     if same_title or (shared_brand and shared_manufacturer):
         return ProductMatch.STRONG
 

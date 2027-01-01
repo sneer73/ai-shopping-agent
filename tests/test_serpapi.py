@@ -69,6 +69,7 @@ def test_search_maps_result_without_inventing_delivery_or_fees(monkeypatch):
     assert offer.title == "Melvit płatki jaglane 400 g"
     assert offer.seller_name == "Sklep testowy"
     assert offer.product_url == "https://shop.example/product"
+    assert offer.match_quality == "strong"
     assert offer.item_price == Decimal("12.49")
     assert offer.delivery_price == Decimal("9.99")
     assert offer.declared_delivery_date is None
@@ -104,3 +105,31 @@ def test_provider_error_does_not_expose_provider_payload(monkeypatch):
     with pytest.raises(SerpApiError, match="search error") as exc:
         SerpApiShoppingProvider("test-secret").search("test")
     assert "test-secret" not in str(exc.value)
+
+
+
+def test_search_rejects_google_product_page_as_merchant_url_and_deduplicates(monkeypatch):
+    payload = {"shopping_results": [
+        {"title": "Melvit płatki jaglane 500 g", "source": "Allegro",
+         "product_link": "https://www.google.pl/search?ibp=oshop", "price": "7,34 zł",
+         "extracted_price": 7.34, "product_id": "same"},
+        {"title": "Melvit płatki jaglane 500 g", "source": "Allegro",
+         "product_link": "https://www.google.pl/search?ibp=oshop", "price": "6,99 zł",
+         "extracted_price": 6.99, "product_id": "same"},
+        {"title": "Melvit płatki owsiane", "source": "Shop",
+         "link": "https://shop.example/oats", "price": "5,00 zł",
+         "extracted_price": 5.00, "product_id": "oats"},
+    ]}
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self): return json.dumps(payload).encode()
+    monkeypatch.setattr("app.shopping.serpapi.urlopen", lambda *a, **k: FakeResponse())
+    offers = SerpApiShoppingProvider("test-secret").search("Melvit płatki jaglane")
+    assert len(offers) == 2
+    exact = next(o for o in offers if o.product_id == "same")
+    irrelevant = next(o for o in offers if o.product_id == "oats")
+    assert exact.item_price == Decimal("6.99")
+    assert exact.product_url is None
+    assert exact.match_quality == "strong"
+    assert irrelevant.match_quality == "unknown"
