@@ -47,6 +47,7 @@ def test_market_offer_search_returns_conservative_offer_data(monkeypatch):
         delivery_price=None,
         delivery_text="Dostawa od 9,99 zł",
         product_id="example-product-id",
+        match_quality="strong",
         availability="unknown",
         declared_delivery_date=None,
         mandatory_fees=None,
@@ -69,6 +70,8 @@ def test_market_offer_search_returns_conservative_offer_data(monkeypatch):
     payload = response.json()
     assert payload["provider"] == "google_shopping"
     assert payload["total"] == 1
+    assert payload["alternatives"] == []
+    assert payload["excluded_count"] == 0
     assert payload["offers"][0]["seller_name"] == "Example Shop"
     assert payload["offers"][0]["item_price"] == "8.49"
     assert payload["offers"][0]["currency"] == "PLN"
