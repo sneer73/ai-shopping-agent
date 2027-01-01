@@ -23,7 +23,12 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== "GET" || url.origin !== self.location.origin || url.pathname.includes("/api/")) return;
+  if (
+    request.method !== "GET" ||
+    url.origin !== self.location.origin ||
+    url.pathname.includes("/api/") ||
+    url.pathname.endsWith("/service-worker.js")
+  ) return;
   if (request.mode === "navigate" || url.pathname === "/index.html" || url.pathname === "/build-info.json") {
     event.respondWith(
       fetch(request, { cache: "no-store" }).then((response) => {
