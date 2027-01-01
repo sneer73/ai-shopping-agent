@@ -108,3 +108,8 @@ def test_history_search_matches_all_query_terms(monkeypatch):
     no_match = client.get("/api/shopping/history/search", params={"q": "SFD chocolate"})
     assert no_match.status_code == 200
     assert no_match.json()["total"] == 0
+
+def test_history_search_requires_google_account_binding(monkeypatch):
+    monkeypatch.setattr(shopping_api, "_session_payload", lambda request: {"email": "blatka@gmail.com"})
+    response = client.get("/api/shopping/history/search", params={"q": "SFD"})
+    assert response.status_code == 403
