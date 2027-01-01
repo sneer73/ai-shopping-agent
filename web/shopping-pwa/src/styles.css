@@ -116,3 +116,12 @@ button { cursor: pointer; }
   .topbar-actions .beta-pill { font-size: 8px; padding: 6px 8px; }
   .auth-status.signed-in { max-width: 120px; }
 }
+
+
+.grouped-results { display: grid; gap: 12px; margin-top: 20px; }
+.result-group { padding: 15px; border: 1px solid #e5e9e3; border-radius: 11px; background: #fff; }
+.result-group h3 { margin: 0 0 11px; color: #34483a; font-size: 12px; letter-spacing: -.1px; }
+.result-group > p { margin: 0; color: #879189; font-size: 11px; line-height: 1.6; }
+.result-group .history-result { margin: 0; }
+.result-group .history-result + .history-result { margin-top: 9px; }
+.result-group .history-result p { line-height: 1.55; }
