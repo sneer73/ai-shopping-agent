@@ -45,3 +45,16 @@ def test_insufficient_identity_returns_unknown():
     left = ProductIdentity("mystery item")
     right = ProductIdentity("unrelated object")
     assert classify_product_match(left, right) == ProductMatch.UNKNOWN
+
+
+
+def test_query_terms_all_present_in_merchant_title_are_strong_match():
+    query = ProductIdentity("Melvit płatki jaglane")
+    result = ProductIdentity("Płatki Jaglane błyskawiczne 500g Melvit")
+    assert classify_product_match(query, result) == ProductMatch.STRONG
+
+
+def test_oat_flakes_are_not_a_match_for_millet_flakes_query():
+    query = ProductIdentity("Melvit płatki jaglane")
+    result = ProductIdentity("Melvit Secret Family Płatki owsiane błyskawiczne")
+    assert classify_product_match(query, result) == ProductMatch.UNKNOWN
