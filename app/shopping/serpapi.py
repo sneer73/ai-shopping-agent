@@ -11,7 +11,9 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
+
+from app.shopping.product_identity import ProductIdentity, classify_product_match
 from urllib.request import Request, urlopen
 
 
@@ -32,6 +34,7 @@ class SerpApiOffer:
     delivery_price: Decimal | None
     delivery_text: str | None
     product_id: str | None
+    match_quality: str = "unknown"
     availability: str = "unknown"
     declared_delivery_date: None = None
     mandatory_fees: None = None
@@ -71,6 +74,27 @@ def _pln_price(price_text: object, extracted_price: object) -> tuple[Decimal | N
     if amount is None or amount < 0:
         return None, None
     return amount, "PLN"
+
+
+def _merchant_url(*candidates: object) -> str | None:
+    """Return only a direct non-Google HTTP(S) merchant URL."""
+    for candidate in candidates:
+        if not isinstance(candidate, str) or not candidate.strip():
+            continue
+        url = candidate.strip()
+        try:
+            parsed = urlparse(url)
+            host = (parsed.hostname or "").lower()
+        except ValueError:
+            continue
+        if parsed.scheme not in {"http", "https"} or not host:
+            continue
+        if host == "google.com" or host.endswith(".google.com") or host.endswith(".google.pl") or host == "google.pl":
+            continue
+        if host.endswith("serpapi.com"):
+            continue
+        return url
+    return None
 
 
 def _delivery_price(delivery_text: object) -> Decimal | None:
@@ -148,6 +172,8 @@ class SerpApiShoppingProvider:
 
         results = payload.get("shopping_results") or []
         offers: list[SerpApiOffer] = []
+        query_identity = ProductIdentity(title=clean_query)
+        seen: dict[tuple[str, str, str], int] = {}
         for result in results[:limit]:
             if not isinstance(result, dict):
                 continue
@@ -155,16 +181,40 @@ class SerpApiShoppingProvider:
                 result.get("price"), result.get("extracted_price")
             )
             delivery_text = result.get("delivery")
-            offers.append(SerpApiOffer(
-                title=str(result.get("title") or "").strip(),
-                seller_name=str(result.get("source") or "").strip() or None,
-                # Prefer the merchant URL. product_link is Google's product page,
-                # so retain it only as a fallback and never fabricate a URL.
-                product_url=result.get("link") or result.get("product_link"),
+            title = str(result.get("title") or "").strip()
+            if not title:
+                continue
+            seller = str(result.get("source") or "").strip() or None
+            product_id = str(result.get("product_id")) if result.get("product_id") else None
+            match_quality = classify_product_match(
+                query_identity, ProductIdentity(title=title)
+            ).value
+            offer = SerpApiOffer(
+                title=title,
+                seller_name=seller,
+                product_url=_merchant_url(result.get("link"), result.get("product_link")),
                 item_price=item_price,
                 currency=currency,
                 delivery_price=_delivery_price(delivery_text),
                 delivery_text=str(delivery_text).strip() if delivery_text else None,
-                product_id=str(result.get("product_id")) if result.get("product_id") else None,
-            ))
-        return [offer for offer in offers if offer.title]
+                product_id=product_id,
+                match_quality=match_quality,
+            )
+            # Collapse repeated rows for the same product and seller. Keep the
+            # lowest explicit price without combining fields from different rows.
+            key = (
+                product_id or title.casefold(),
+                (seller or "").casefold(),
+                title.casefold(),
+            )
+            previous_index = seen.get(key)
+            if previous_index is None:
+                seen[key] = len(offers)
+                offers.append(offer)
+            else:
+                previous = offers[previous_index]
+                if offer.item_price is not None and (
+                    previous.item_price is None or offer.item_price < previous.item_price
+                ):
+                    offers[previous_index] = offer
+        return offers
