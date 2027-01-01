@@ -133,3 +133,66 @@ def test_search_rejects_google_product_page_as_merchant_url_and_deduplicates(mon
     assert exact.product_url is None
     assert exact.match_quality == "strong"
     assert irrelevant.match_quality == "unknown"
+
+
+
+def test_search_enriches_matching_product_with_direct_store_offers(monkeypatch):
+    shopping_payload = {"shopping_results": [{
+        "title": "Płatki jaglane błyskawiczne 500g Melvit",
+        "source": "Google Shopping",
+        "price": "7,34 zł",
+        "extracted_price": 7.34,
+        "product_id": "6071101301383010442",
+        "immersive_product_page_token": "test-page-token",
+    }]}
+    immersive_payload = {"product_results": {"stores": [
+        {
+            "name": "Allegro",
+            "title": "Płatki jaglane błyskawiczne 500g Melvit",
+            "link": "https://allegro.pl/oferta/melvit-platki-jaglane",
+            "price": "7,34 zł",
+            "extracted_price": 7.34,
+            "shipping": "9,99 zł",
+            "details_and_offers": ["In stock online"],
+        },
+        {
+            "name": "Sklep testowy",
+            "title": "Płatki jaglane błyskawiczne 500g Melvit",
+            "link": "https://shop.example/melvit",
+            "price": "8,00 zł",
+            "extracted_price": 8.00,
+            "shipping": "Free",
+            "details_and_offers": ["Dostępny"],
+        },
+    ]}}
+
+    class FakeResponse:
+        def __init__(self, payload):
+            self.payload = payload
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self): return json.dumps(self.payload).encode()
+
+    def fake_urlopen(request, timeout):
+        params = parse_qs(urlparse(request.full_url).query)
+        if params["engine"] == ["google_shopping"]:
+            assert params["q"] == ["Melvit płatki jaglane"]
+            return FakeResponse(shopping_payload)
+        assert params["engine"] == ["google_immersive_product"]
+        assert params["page_token"] == ["test-page-token"]
+        assert params["more_stores"] == ["true"]
+        return FakeResponse(immersive_payload)
+
+    monkeypatch.setattr("app.shopping.serpapi.urlopen", fake_urlopen)
+    offers = SerpApiShoppingProvider("test-secret").search("Melvit płatki jaglane")
+
+    assert len(offers) == 2
+    allegro = next(offer for offer in offers if offer.seller_name == "Allegro")
+    assert allegro.product_url == "https://allegro.pl/oferta/melvit-platki-jaglane"
+    assert allegro.item_price == Decimal("7.34")
+    assert allegro.delivery_price == Decimal("9.99")
+    assert allegro.availability == "available"
+    assert allegro.comparable_total is None
+    free_shipping = next(offer for offer in offers if offer.seller_name == "Sklep testowy")
+    assert free_shipping.delivery_price == Decimal("0")
+    assert free_shipping.availability == "available"
