@@ -29,6 +29,7 @@ def normalize_product_text(value: str | None) -> str:
         return ""
     normalized = unicodedata.normalize("NFKD", value.casefold())
     normalized = "".join(c for c in normalized if not unicodedata.combining(c))
+    normalized = re.sub(r"(?<=[a-z])(?=\\d)|(?<=\\d)(?=[a-z])", " ", normalized)
     normalized = re.sub(r"[^a-z0-9]+", " ", normalized)
     return " ".join(normalized.split())
 
