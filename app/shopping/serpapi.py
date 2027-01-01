@@ -102,7 +102,7 @@ def _delivery_price(delivery_text: object) -> Decimal | None:
     text = str(delivery_text or "").strip()
     if not text:
         return None
-    if text.casefold() in {"free", "gratis", "bezpłatnie", "bezplatnie"}:
+    if text.casefold() in {"free", "gratis", "bezpłatnie", "bezplatnie", "darmowa", "bezpłatna", "bezplatna"}:
         return Decimal("0")
     if re.search(r"(?:darmowa|bezpłatna|free)\s+(?:dostawa|delivery|shipping)", text, re.I):
         return Decimal("0")
@@ -173,7 +173,7 @@ class SerpApiShoppingProvider:
     def _availability(details: object) -> str:
         text = " ".join(str(item) for item in details) if isinstance(details, list) else str(details or "")
         lowered = text.casefold()
-        if any(term in lowered for term in ("out of stock", "unavailable", "niedostępny", "brak w magazynie")):
+        if any(term in lowered for term in ("out of stock", "unavailable", "niedostępny", "niedostepny", "brak w magazynie")):
             return "unavailable"
         if any(term in lowered for term in ("in stock", "available", "dostępny", "w magazynie")):
             return "available"
@@ -241,7 +241,11 @@ class SerpApiShoppingProvider:
                 and detail_lookups < max_detail_lookups
             ):
                 detail_lookups += 1
-                stores = self._immersive_stores(page_token.strip())
+                try:
+                    stores = self._immersive_stores(page_token.strip())
+                except SerpApiError:
+                    # Preserve the base Shopping result if optional enrichment fails.
+                    stores = []
 
             if stores:
                 for store in stores:
