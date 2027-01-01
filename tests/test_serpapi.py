@@ -9,6 +9,7 @@ from app.shopping.serpapi import (
     SerpApiShoppingProvider,
     _delivery_price,
     _pln_price,
+    _package_size,
 )
 
 
@@ -196,3 +197,36 @@ def test_search_enriches_matching_product_with_direct_store_offers(monkeypatch):
     free_shipping = next(offer for offer in offers if offer.seller_name == "Sklep testowy")
     assert free_shipping.delivery_price == Decimal("0")
     assert free_shipping.availability == "available"
+
+
+
+def test_package_size_normalization_detects_unit_equivalents_and_conflicts():
+    assert _package_size("Melvit płatki jaglane 400 g") == "400 g"
+    assert _package_size("Melvit płatki jaglane 0,4 kg") == "400 g"
+    assert _package_size("Melvit płatki jaglane 500g") == "500 g"
+    assert _package_size("Melvit płatki jaglane") is None
+
+
+def test_search_marks_different_package_size_as_similar_not_strong(monkeypatch):
+    payload = {"shopping_results": [{
+        "title": "Melvit płatki jaglane 500 g",
+        "source": "Allegro",
+        "link": "https://allegro.pl/oferta/melvit-500g",
+        "price": "7,34 zł",
+        "extracted_price": 7.34,
+        "product_id": "shared-google-product-id",
+    }]}
+
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self): return json.dumps(payload).encode()
+
+    monkeypatch.setattr("app.shopping.serpapi.urlopen", lambda *a, **k: FakeResponse())
+    offers = SerpApiShoppingProvider("test-secret").search(
+        "Melvit płatki jaglane 400 g"
+    )
+
+    assert len(offers) == 1
+    assert offers[0].match_quality == "similar"
+    assert offers[0].product_url == "https://allegro.pl/oferta/melvit-500g"
