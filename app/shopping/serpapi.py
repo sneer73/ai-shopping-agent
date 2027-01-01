@@ -130,7 +130,7 @@ def _delivery_price(delivery_text: object) -> Decimal | None:
         return Decimal("0")
     if re.search(r"(?:darmowa|bezpłatna|free)\s+(?:dostawa|delivery|shipping)", text, re.I):
         return Decimal("0")
-    match = re.search(r"(?<!\d)(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l)\b", value, re.I)
+    match = re.search(
         r"([0-9][0-9\s.,]*)\s*(?:PLN|zł)",
         text,
         flags=re.IGNORECASE,
