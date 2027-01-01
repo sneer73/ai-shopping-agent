@@ -113,3 +113,62 @@ def test_history_search_requires_google_account_binding(monkeypatch):
     monkeypatch.setattr(shopping_api, "_session_payload", lambda request: {"email": "blatka@gmail.com"})
     response = client.get("/api/shopping/history/search", params={"q": "SFD"})
     assert response.status_code == 403
+
+
+def test_grouped_search_uses_latest_purchase_and_keeps_groups_separate(monkeypatch):
+    _database(monkeypatch)
+    from types import SimpleNamespace
+
+    def offer(title, seller, quality):
+        return SimpleNamespace(
+            title=title,
+            seller_name=seller,
+            product_url=f"https://shop.example/{title.lower().replace(' ', '-')}",
+            item_price=Decimal("10.00"),
+            currency="PLN",
+            delivery_price=None,
+            delivery_text=None,
+            product_id=title,
+            match_quality=quality,
+            availability="unknown",
+            declared_delivery_date=None,
+            mandatory_fees=None,
+            comparable_total=None,
+        )
+
+    class FakeProvider:
+        def search(self, query, *, limit):
+            assert query == "SFD WPC 80 protein vanilla"
+            assert limit == 40
+            return [
+                offer("SFD WPC 80 protein vanilla 900 g", "Example seller", "strong"),
+                offer("SFD WPC 80 protein vanilla 900 g", "Different seller", "strong"),
+                offer("Alternative protein vanilla", "Other seller 1", "similar"),
+                offer("Alternative protein chocolate", "Other seller 2", "similar"),
+                offer("Alternative protein strawberry", "Other seller 3", "similar"),
+                offer("Alternative protein banana", "Other seller 4", "similar"),
+            ]
+
+    monkeypatch.setattr(shopping_api, "SerpApiShoppingProvider", FakeProvider)
+    response = client.get("/api/shopping/search", params={"q": "SFD"})
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["last_purchase"]["seller_name"] == "Example seller"
+    assert payload["offer_query"] == "SFD WPC 80 protein vanilla"
+    assert [item["seller_name"] for item in payload["last_seller_offers"]] == ["Example seller"]
+    assert payload["manufacturer_offers"] == []
+    assert payload["manufacturer_offers_status"] == "not_verified"
+    assert len(payload["similar_products"]) == 3
+    assert all(item["match_quality"] == "similar" for item in payload["similar_products"])
+
+
+def test_grouped_search_requires_google_account(monkeypatch):
+    monkeypatch.setattr(shopping_api, "_session_payload", lambda request: None)
+
+    def unexpected_provider():
+        raise AssertionError("provider must not be constructed for anonymous requests")
+
+    monkeypatch.setattr(shopping_api, "SerpApiShoppingProvider", unexpected_provider)
+    response = client.get("/api/shopping/search", params={"q": "SFD"})
+    assert response.status_code == 401

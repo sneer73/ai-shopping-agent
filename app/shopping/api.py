@@ -160,6 +160,85 @@ def search_market_offers(
     }
 
 
+
+
+@router.get("/search")
+def grouped_shopping_search(
+    request: Request,
+    q: str = Query(min_length=1, max_length=200),
+    history_lookback_months: int | None = Query(default=24, ge=1, le=240),
+):
+    """Return purchase history and conservatively grouped current shopping results."""
+    identity = _session_payload(request)
+    if not identity:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    if not identity.get("google_sub"):
+        raise HTTPException(status_code=403, detail="Purchase history is not available for this account")
+    if not q.strip():
+        raise HTTPException(status_code=422, detail="Search query is empty")
+
+    history = search_purchase_history(
+        request,
+        q=q,
+        history_lookback_months=history_lookback_months,
+        limit=100,
+    )
+    last_purchase = history["matches"][0] if history["matches"] else None
+    offer_query = last_purchase["title"] if last_purchase else q.strip()
+
+    try:
+        offers = SerpApiShoppingProvider().search(offer_query, limit=40)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid search request") from exc
+    except SerpApiError as exc:
+        message = str(exc)
+        status_code = 503 if message == "SerpApi is not configured" else 502
+        detail = "Shopping search provider is not configured" if status_code == 503 else "Shopping search provider failed"
+        raise HTTPException(status_code=status_code, detail=detail) from exc
+
+    def serialize_offer(offer):
+        return {
+            "title": offer.title,
+            "seller_name": offer.seller_name,
+            "product_url": offer.product_url,
+            "item_price": str(offer.item_price) if offer.item_price is not None else None,
+            "currency": offer.currency,
+            "delivery_price": str(offer.delivery_price) if offer.delivery_price is not None else None,
+            "delivery_text": offer.delivery_text,
+            "product_id": offer.product_id,
+            "match_quality": offer.match_quality,
+            "availability": offer.availability,
+            "declared_delivery_date": offer.declared_delivery_date,
+            "mandatory_fees": offer.mandatory_fees,
+            "comparable_total": (
+                str(offer.comparable_total) if offer.comparable_total is not None else None
+            ),
+        }
+
+    last_seller = (last_purchase or {}).get("seller_name")
+    last_seller_key = " ".join(last_seller.casefold().split()) if last_seller else None
+    last_seller_offers = [
+        offer for offer in offers
+        if last_seller_key
+        and offer.seller_name
+        and " ".join(offer.seller_name.casefold().split()) == last_seller_key
+        and offer.match_quality in {"exact", "strong"}
+    ]
+    similar_products = [offer for offer in offers if offer.match_quality == "similar"][:3]
+
+    return {
+        "query": q.strip(),
+        "offer_query": offer_query,
+        "provider": "google_shopping",
+        "last_purchase": last_purchase,
+        "last_seller_offers": [serialize_offer(offer) for offer in last_seller_offers],
+        # The provider does not expose evidence that a seller is the manufacturer's
+        # official store. Keep this empty rather than guessing.
+        "manufacturer_offers": [],
+        "manufacturer_offers_status": "not_verified",
+        "similar_products": [serialize_offer(offer) for offer in similar_products],
+    }
+
 @router.get("/orders")
 def shopping_orders(
     x_shopping_connect_key: str = Header(default="", alias="X-Shopping-Connect-Key"),
