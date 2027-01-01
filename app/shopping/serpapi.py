@@ -136,26 +136,10 @@ class SerpApiShoppingProvider:
     def configured(self) -> bool:
         return bool(self.api_key.strip())
 
-    def search(self, query: str, *, limit: int = 20) -> list[SerpApiOffer]:
-        if not self.configured:
-            raise SerpApiError("SerpApi is not configured")
-        clean_query = query.strip()
-        if not clean_query or len(clean_query) > 200:
-            raise ValueError("query must contain between 1 and 200 characters")
-        if not 1 <= limit <= 40:
-            raise ValueError("limit must be between 1 and 40")
-
-        params = urlencode({
-            "engine": "google_shopping",
-            "q": clean_query,
-            "location": self.location,
-            "gl": "pl",
-            "hl": "pl",
-            "google_domain": "google.pl",
-            "api_key": self.api_key,
-        })
+    def _request_json(self, params: dict[str, str]) -> dict:
+        request_params = {**params, "api_key": self.api_key}
         request = Request(
-            f"{SERPAPI_ENDPOINT}?{params}",
+            f"{SERPAPI_ENDPOINT}?{urlencode(request_params)}",
             headers={"Accept": "application/json", "User-Agent": "Mobile-Shopper/1.0"},
         )
         try:
@@ -169,27 +153,133 @@ class SerpApiShoppingProvider:
         metadata = payload.get("search_metadata") or {}
         if metadata.get("status") == "Error" or payload.get("error"):
             raise SerpApiError("SerpApi reported a search error")
+        return payload
+
+    def _immersive_stores(self, page_token: str) -> list[dict]:
+        payload = self._request_json({
+            "engine": "google_immersive_product",
+            "page_token": page_token,
+            "more_stores": "true",
+            "gl": "pl",
+            "hl": "pl",
+        })
+        product_results = payload.get("product_results") or {}
+        stores = product_results.get("stores") or []
+        return [store for store in stores if isinstance(store, dict)]
+
+    @staticmethod
+    def _availability(details: object) -> str:
+        text = " ".join(str(item) for item in details) if isinstance(details, list) else str(details or "")
+        lowered = text.casefold()
+        if any(term in lowered for term in ("out of stock", "unavailable", "niedostępny", "brak w magazynie")):
+            return "unavailable"
+        if any(term in lowered for term in ("in stock", "available", "dostępny", "w magazynie")):
+            return "available"
+        return "unknown"
+
+    def search(self, query: str, *, limit: int = 20) -> list[SerpApiOffer]:
+        if not self.configured:
+            raise SerpApiError("SerpApi is not configured")
+        clean_query = query.strip()
+        if not clean_query or len(clean_query) > 200:
+            raise ValueError("query must contain between 1 and 200 characters")
+        if not 1 <= limit <= 40:
+            raise ValueError("limit must be between 1 and 40")
+
+        payload = self._request_json({
+            "engine": "google_shopping",
+            "q": clean_query,
+            "location": self.location,
+            "gl": "pl",
+            "hl": "pl",
+            "google_domain": "google.pl",
+        })
 
         results = payload.get("shopping_results") or []
         offers: list[SerpApiOffer] = []
         query_identity = ProductIdentity(title=clean_query)
         seen: dict[tuple[str, str, str], int] = {}
+        detail_lookups = 0
+        # Immersive lookups are deliberately capped to bound provider usage.
+        max_detail_lookups = 5
+
+        def add_offer(offer: SerpApiOffer) -> None:
+            key = (
+                offer.product_id or offer.title.casefold(),
+                (offer.seller_name or "").casefold(),
+                offer.title.casefold(),
+            )
+            previous_index = seen.get(key)
+            if previous_index is None:
+                seen[key] = len(offers)
+                offers.append(offer)
+                return
+            previous = offers[previous_index]
+            if offer.item_price is not None and (
+                previous.item_price is None or offer.item_price < previous.item_price
+            ):
+                offers[previous_index] = offer
+
         for result in results[:limit]:
             if not isinstance(result, dict):
                 continue
+            title = str(result.get("title") or "").strip()
+            if not title:
+                continue
+            product_id = str(result.get("product_id")) if result.get("product_id") else None
+            initial_match = classify_product_match(
+                query_identity, ProductIdentity(title=title)
+            ).value
+            page_token = result.get("immersive_product_page_token")
+            stores: list[dict] = []
+            if (
+                initial_match in {"exact", "strong"}
+                and isinstance(page_token, str)
+                and page_token.strip()
+                and detail_lookups < max_detail_lookups
+            ):
+                detail_lookups += 1
+                stores = self._immersive_stores(page_token.strip())
+
+            if stores:
+                for store in stores:
+                    store_title = str(store.get("title") or title).strip()
+                    if not store_title:
+                        continue
+                    match_quality = classify_product_match(
+                        query_identity, ProductIdentity(title=store_title)
+                    ).value
+                    price, currency = _pln_price(store.get("price"), store.get("extracted_price"))
+                    shipping_text = store.get("shipping")
+                    delivery_price = _delivery_price(shipping_text)
+                    details = store.get("details_and_offers") or []
+                    if delivery_price is None:
+                        for detail in details:
+                            parsed_delivery = _delivery_price(detail)
+                            if parsed_delivery is not None:
+                                delivery_price = parsed_delivery
+                                shipping_text = detail
+                                break
+                    add_offer(SerpApiOffer(
+                        title=store_title,
+                        seller_name=str(store.get("name") or "").strip() or None,
+                        product_url=_merchant_url(store.get("link")),
+                        item_price=price,
+                        currency=currency,
+                        delivery_price=delivery_price,
+                        delivery_text=str(shipping_text).strip() if shipping_text else None,
+                        product_id=product_id,
+                        match_quality=match_quality,
+                        availability=self._availability(details),
+                    ))
+                continue
+
             item_price, currency = _pln_price(
                 result.get("price"), result.get("extracted_price")
             )
             delivery_text = result.get("delivery")
-            title = str(result.get("title") or "").strip()
-            if not title:
-                continue
             seller = str(result.get("source") or "").strip() or None
-            product_id = str(result.get("product_id")) if result.get("product_id") else None
-            match_quality = classify_product_match(
-                query_identity, ProductIdentity(title=title)
-            ).value
-            offer = SerpApiOffer(
+            add_offer(SerpApiOffer(
                 title=title,
                 seller_name=seller,
                 product_url=_merchant_url(result.get("link"), result.get("product_link")),
@@ -198,23 +288,6 @@ class SerpApiShoppingProvider:
                 delivery_price=_delivery_price(delivery_text),
                 delivery_text=str(delivery_text).strip() if delivery_text else None,
                 product_id=product_id,
-                match_quality=match_quality,
-            )
-            # Collapse repeated rows for the same product and seller. Keep the
-            # lowest explicit price without combining fields from different rows.
-            key = (
-                product_id or title.casefold(),
-                (seller or "").casefold(),
-                title.casefold(),
-            )
-            previous_index = seen.get(key)
-            if previous_index is None:
-                seen[key] = len(offers)
-                offers.append(offer)
-            else:
-                previous = offers[previous_index]
-                if offer.item_price is not None and (
-                    previous.item_price is None or offer.item_price < previous.item_price
-                ):
-                    offers[previous_index] = offer
+                match_quality=initial_match,
+            ))
         return offers
