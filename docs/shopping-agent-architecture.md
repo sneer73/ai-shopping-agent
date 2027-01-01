@@ -9,6 +9,17 @@
 - Compare item price + delivery + mandatory fees. Unknown components remain unknown and cannot qualify for ranked recommendations.
 - Prepare a cart only after explicit selection; stop before order submission or payment authorization.
 
+## Product identification and search order
+- Use the user's purchase history as the primary source for identifying the intended product when a matching history item exists.
+- Search for the exact product first. Use identifiers and attributes in this order where available: EAN/GTIN, manufacturer/brand, exact product name, product line, variant/form, package size and other distinguishing attributes.
+- Treat identifiers as strong evidence, not as permission to ignore contradictory attributes. An EAN match with conflicting product details must be flagged for review rather than silently accepted.
+- If no reliable identifier exists, require a sufficiently strong match across the available product attributes. Do not label a merely similar item as an exact match.
+- Search and compare offers for the exact product before searching for substitutes. Keep exact-product results in their own section and rank eligible offers by total landed cost, subject to availability and the user's delivery deadline.
+- Only after exact-product results have been presented, show alternatives in a separate, explicitly labelled section. Explain the material differences (for example brand, ingredients/specification, variant or package size) and never mix alternative offers into the exact-product ranking.
+- If no exact offer is found, say so plainly, then show alternatives separately if useful. Do not silently replace the requested product with a similar one.
+- Every offer must retain its own seller, SKU/product variant, price, availability and purchase URL as one coherent record. Never combine a price from one seller or variant with another offer's link or availability.
+- Show the best exact-product offer separately from any recommended alternative. A lower price for an alternative must not make it the winner for the exact product.
+
 ## Independent deployment and storage
 This is a standalone FastAPI service with its own PWA, tests, runtime configuration and PostgreSQL database. It has no dependency on the finance repository, its database, authentication middleware or migrations. Deploy as a separate Railway service with independent environment and data stores.
 
@@ -41,12 +52,12 @@ The PWA currently validates and summarizes a request locally; it does not call p
 - Provide source disconnect, token revocation and deletion of imported source data.
 
 ## Offer contract
-Each offer carries source, product match/confidence, seller, URL, item price, delivery price, mandatory fees, currency, total landed cost, availability, declared delivery wording/date, capture time and provenance. Missing delivery date or cost must remain unknown and cannot qualify as an eligible winner.
+Each offer carries source, product match/confidence, seller, URL, item price, delivery price, mandatory fees, currency, total landed cost, availability, declared delivery wording/date, capture time and provenance. Missing delivery date or cost must remain unknown and cannot qualify as an eligible winner. Product identity and offer-specific commercial facts must remain attached to the same offer record.
 
 ## Delivery plan
 1. Foundation — typed request/offer contracts, independent read-only config, PWA shell and validation.
 2. Purchase history — data model and migration (implemented); Gmail OAuth, import audit/cursors, deduplication and 24-month initial import (next).
-3. Offer research — adapters with evidence-backed normalized offers.
+3. Offer research — adapters with evidence-backed normalized offers; exact-product search and ranking before separately labelled alternatives.
 4. Smart suggestions — current eligibility checks and user-approved add-ons.
 5. Checkout preparation — cart preparation and approval state machine; hard stop before submission/payment.
 
@@ -54,6 +65,9 @@ Each offer carries source, product match/confidence, seller, URL, item price, de
 - No finance repository dependency or shared database.
 - API contract defaults to six source groups and 24-month history.
 - Request requires an inclusive latest-delivery date.
+- Exact-product results are searched and presented before alternatives.
+- Exact matches and alternatives are visibly separated; alternatives never enter the exact-product ranking.
+- Product identity, seller, variant, price, availability and purchase URL remain consistent within each offer.
 - Unknown delivery date or price components cannot qualify.
 - PWA works without network submission and never stores API credentials.
 - No order or payment action is autonomous.
