@@ -76,6 +76,29 @@ def _pln_price(price_text: object, extracted_price: object) -> tuple[Decimal | N
     return amount, "PLN"
 
 
+def _package_size(value: str | None) -> str | None:
+    """Extract and normalize an explicit package size from a product title."""
+    if not value:
+        return None
+    match = re.search(r"(?<!\\d)(\\d+(?:[.,]\\d+)?)\\s*(kg|g|ml|l)\\b", value, re.I)
+    if not match:
+        return None
+    amount = Decimal(match.group(1).replace(",", "."))
+    unit = match.group(2).casefold()
+    if unit == "kg":
+        amount *= 1000
+        unit = "g"
+    elif unit == "l":
+        amount *= 1000
+        unit = "ml"
+    normalized_amount = format(amount.normalize(), "f")
+    return f"{normalized_amount} {unit}"
+
+
+def _product_identity(title: str) -> ProductIdentity:
+    return ProductIdentity(title=title, package_size=_package_size(title))
+
+
 def _merchant_url(*candidates: object) -> str | None:
     """Return only a direct non-Google HTTP(S) merchant URL."""
     for candidate in candidates:
@@ -200,7 +223,7 @@ class SerpApiShoppingProvider:
 
         results = payload.get("shopping_results") or []
         offers: list[SerpApiOffer] = []
-        query_identity = ProductIdentity(title=clean_query)
+        query_identity = _product_identity(clean_query)
         seen: dict[tuple[str, str, str], int] = {}
         detail_lookups = 0
         # Immersive lookups are deliberately capped to bound provider usage.
@@ -231,7 +254,7 @@ class SerpApiShoppingProvider:
                 continue
             product_id = str(result.get("product_id")) if result.get("product_id") else None
             initial_match = classify_product_match(
-                query_identity, ProductIdentity(title=title)
+                query_identity, _product_identity(title)
             ).value
             page_token = result.get("immersive_product_page_token")
             stores: list[dict] = []
@@ -254,7 +277,7 @@ class SerpApiShoppingProvider:
                     if not store_title:
                         continue
                     match_quality = classify_product_match(
-                        query_identity, ProductIdentity(title=store_title)
+                        query_identity, _product_identity(store_title)
                     ).value
                     price, currency = _pln_price(store.get("price"), store.get("extracted_price"))
                     shipping_text = store.get("shipping")
