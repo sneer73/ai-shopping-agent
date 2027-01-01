@@ -82,6 +82,41 @@ def _database(monkeypatch):
     return Session
 
 
+def test_history_search_returns_all_matching_items(monkeypatch):
+    Session = _database(monkeypatch)
+    with Session() as session:
+        source = session.query(ShoppingSourceConnection).filter_by(external_account_id="gmail-test").one()
+        order = ShoppingOrder(
+            source_connection_id=source.id,
+            source_order_id="order-protein-2",
+            deduplication_key="order-protein-2",
+            ordered_at=datetime.now(timezone.utc),
+            seller_name="Another seller",
+            currency="PLN",
+            status="delivered",
+        )
+        session.add(order)
+        session.flush()
+        session.add(ShoppingOrderItem(
+            order_id=order.id,
+            title="Allnutrition Vegan Protein chocolate",
+            quantity=Decimal("1"),
+            unit_price=Decimal("49.99"),
+            line_total=Decimal("49.99"),
+            condition="new",
+        ))
+        session.commit()
+
+    response = client.get("/api/shopping/history/search", params={"q": "protein"})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total"] == 2
+    assert {item["title"] for item in payload["matches"]} == {
+        "SFD WPC 80 protein vanilla",
+        "Allnutrition Vegan Protein chocolate",
+    }
+
+
 def test_history_search_requires_login(monkeypatch):
     monkeypatch.setattr(shopping_api, "_session_payload", lambda request: None)
     response = client.get("/api/shopping/history/search", params={"q": "SFD"})
