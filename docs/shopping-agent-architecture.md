@@ -36,6 +36,8 @@ The PWA currently validates and summarizes a request locally; it does not call p
 - Deleting a source connection cascades to its imported orders, evidence and import history.
 
 ## Source adapters and consent
+- SerpApi Google Shopping: initial server-side read-only search adapter. Search localization is Poland/Polish and Warsaw by default. Keep the API key only in backend environment configuration. Google Shopping results may provide item price and seller but do not reliably establish the complete landed cost or a seller-declared delivery date; those facts remain unknown unless explicitly present. This adapter is not yet connected to an authenticated user-facing search endpoint or the PWA.
+
 - Gmail: explicit OAuth consent and read-only access. Initial import is limited to the last 24 months; later sync uses a stored provider cursor.
 - Allegro: do not assume public seller APIs expose buyer purchase history. Initially recognize Allegro orders from Gmail confirmations; use only documented, authorized buyer-side access if it becomes available.
 - Producer stores and other marketplaces: separate adapters respecting supported access methods, terms and technical restrictions.
