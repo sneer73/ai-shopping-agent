@@ -326,6 +326,7 @@ export default function ShoppingApp() {
               {groupedResults.similar_products.length ? groupedResults.similar_products.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Nie znaleziono podobnych produktów.</p>}
             </section>
           </div>}
+        </div>
       </section>}
       <footer className="footer">
         <span>SHOPPING AGENT <span className="footer-dot">·</span> PHASE 2A</span>
