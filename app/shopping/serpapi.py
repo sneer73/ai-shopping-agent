@@ -62,7 +62,7 @@ def _pln_price(price_text: object, extracted_price: object) -> tuple[Decimal | N
         return None, None
     amount = _decimal(extracted_price)
     if amount is None:
-        match = re.search(r"([0-9][0-9\s.,]*)\s*(?:PLN|zł)", text, flags=re.IGNORECASE)
+    match = re.search(r"(?<!\d)(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l)\b", value, re.I)
         if not match:
             return None, None
         raw = match.group(1).replace(" ", "")
@@ -80,7 +80,7 @@ def _package_size(value: str | None) -> str | None:
     """Extract and normalize an explicit package size from a product title."""
     if not value:
         return None
-    match = re.search(r"(?<!\\d)(\\d+(?:[.,]\\d+)?)\\s*(kg|g|ml|l)\\b", value, re.I)
+    match = re.search(r"(?<!\d)(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l)\b", value, re.I)
     if not match:
         return None
     amount = Decimal(match.group(1).replace(",", "."))
@@ -130,7 +130,7 @@ def _delivery_price(delivery_text: object) -> Decimal | None:
         return Decimal("0")
     if re.search(r"(?:darmowa|bezpłatna|free)\s+(?:dostawa|delivery|shipping)", text, re.I):
         return Decimal("0")
-    match = re.search(
+    match = re.search(r"(?<!\d)(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l)\b", value, re.I)
         r"([0-9][0-9\s.,]*)\s*(?:PLN|zł)",
         text,
         flags=re.IGNORECASE,
