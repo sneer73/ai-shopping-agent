@@ -92,6 +92,10 @@ def classify_product_match(left: ProductIdentity, right: ProductIdentity) -> Pro
         and normalize_product_text(left.variant) == normalize_product_text(right.variant)
     )
 
+    # Concise user queries may omit variant and package details.
+    if set(left_title.split()).issubset(set(right_title.split())):
+        return ProductMatch.STRONG
+
     if same_title and (shared_brand or shared_manufacturer) and (
         package_agrees or variant_agrees or (not left.package_size and not right.package_size)
     ):
