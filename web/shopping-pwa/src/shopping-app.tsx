@@ -11,6 +11,18 @@ type HistoryMatch = {
   line_total: string | null; currency: string; condition: string; product_url: string | null;
   order_id: number; ordered_at: string | null; seller_name: string | null; order_status: string;
 };
+
+type ShoppingOffer = { title: string; seller_name: string | null; product_url: string | null; item_price: string | null; currency: string | null; delivery_price: string | null; delivery_text: string | null; match_quality: string; availability: string; comparable_total: string | null; };
+type GroupedSearch = { query: string; offer_query: string; provider: string; last_purchase: HistoryMatch | null; last_seller_offers: ShoppingOffer[]; manufacturer_offers: ShoppingOffer[]; manufacturer_offers_status: string; similar_products: ShoppingOffer[]; };
+function OfferCard({ offer }: { offer: ShoppingOffer }) {
+  return <article className="history-result offer-result">
+    <strong>{offer.title}</strong>
+    <p>{offer.seller_name || "Sprzedawca nieznany"} · {offer.item_price ? offer.item_price + " " + (offer.currency || "") : "Cena nieznana"}</p>
+    <p>Dostawa: {offer.delivery_price !== null ? offer.delivery_price + " " + (offer.currency || "") : offer.delivery_text || "Koszt niepotwierdzony"} · Dostępność: {offer.availability === "available" ? "Dostępny" : offer.availability === "unavailable" ? "Niedostępny" : "Nieznana"}</p>
+    {offer.product_url && <a href={offer.product_url} target="_blank" rel="noreferrer">Otwórz ofertę</a>}
+  </article>;
+}
+
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const SOURCES: { id: SourceId; label: string; detail: string }[] = [
   { id: "allegro", label: "Allegro", detail: "Marketplace" },
@@ -54,7 +66,7 @@ export default function ShoppingApp() {
   const [recognition, setRecognition] = useState<BrowserSpeechRecognition | null>(null);
   const [auth, setAuth] = useState<AuthState>({ status: "loading" });
   const [authMessage, setAuthMessage] = useState("");
-  const [historyMatches, setHistoryMatches] = useState<HistoryMatch[] | null>(null);
+  const [groupedResults, setGroupedResults] = useState<GroupedSearch | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [frontendRevision, setFrontendRevision] = useState("ustalam…");
@@ -174,25 +186,21 @@ export default function ShoppingApp() {
   const searchPurchaseHistory = async () => {
     setHistoryLoading(true);
     setHistoryError("");
-    setHistoryMatches(null);
+    setGroupedResults(null);
     try {
       const params = new URLSearchParams({ q: instruction.trim() });
       if (lookback === "24") params.set("history_lookback_months", "24");
-      const response = await fetch(API_BASE_URL + "/api/shopping/history/search?" + params.toString(), {
-        credentials: "include",
-      });
+      const response = await fetch(API_BASE_URL + "/api/shopping/search?" + params.toString(), { credentials: "include" });
       if (response.status === 401) throw new Error("Sesja wygasła. Zaloguj się ponownie.");
-      if (!response.ok) throw new Error("Nie udało się przeszukać historii zakupów.");
-      const data = await response.json() as { matches: HistoryMatch[] };
-      setHistoryMatches(data.matches);
+      if (response.status === 403) throw new Error("Historia zakupów nie jest dostępna dla tego konta Google.");
+      if (!response.ok) throw new Error("Nie udało się wykonać wyszukiwania.");
+      setGroupedResults(await response.json() as GroupedSearch);
     } catch (error) {
       setHistoryError(error instanceof Error ? error.message : "Wystąpił nieznany błąd.");
-    } finally {
-      setHistoryLoading(false);
-    }
+    } finally { setHistoryLoading(false); }
   };
 
-  return (
+    return (
     <main className="app-shell">
       <header className="topbar">
         <a className="brand" href="./" aria-label="Shopping Agent — strona główna">
@@ -294,23 +302,30 @@ export default function ShoppingApp() {
           <div className="summary-row"><span>Źródła</span><strong>{sourceNames.join(", ")}</strong></div>
           <div className="summary-row"><span>Historia</span><strong>{lookback === "24" ? "24 miesiące" : "Cała dostępna"}</strong></div>
           <div className="summary-row"><span>Termin</span><strong>{new Date(`${deadline}T12:00:00`).toLocaleDateString("pl-PL")}</strong></div>
-          <div className="notice"><strong>Najpierw sprawdźmy historię zakupów.</strong> To wyszukiwanie odczytuje wcześniej zaimportowane produkty. Nie uruchamia jeszcze wyszukiwania ofert w sklepach.</div>
+          <div className="notice"><strong>Wyszukiwanie w czterech sekcjach.</strong> Historia zakupów zostanie połączona z aktualnymi wynikami Google Shopping. Wybrane źródła i termin dostawy są na razie informacją z zapytania — nie filtrują jeszcze wyników dostawcy.</div>
           <button className="submit-button" type="button" onClick={searchPurchaseHistory} disabled={historyLoading}>
-            {historyLoading ? "Przeszukuję historię…" : "Przeszukaj historię zakupów"} <Search size={18} />
+            {historyLoading ? "Szukam produktów i ofert…" : "Wyszukaj w czterech sekcjach"} <Search size={18} />
           </button>
           {historyError && <p className="error-message" role="alert">{historyError}</p>}
-          {historyMatches !== null && <div className="history-results" aria-live="polite">
-            <h3>Wyniki w historii zakupów: {historyMatches.length}</h3>
-            {historyMatches.length === 0
-              ? <p>Nie znaleziono pasujących produktów w wybranym zakresie historii.</p>
-              : historyMatches.map((match) => <article className="history-result" key={match.item_id}>
-                  <strong>{match.title}</strong>
-                  <p>{match.seller_name || "Sprzedawca nieznany"} · {match.ordered_at ? new Date(match.ordered_at).toLocaleDateString("pl-PL") : "Data nieznana"}</p>
-                  <p>Ilość: {match.quantity} · {match.line_total ? match.line_total + " " + match.currency : "Cena nieznana"} · Stan: {match.condition}</p>
-                  {match.product_url && <a href={match.product_url} target="_blank" rel="noreferrer">Otwórz produkt</a>}
-                </article>)}
+          {groupedResults && <div className="grouped-results" aria-live="polite">
+            <section className="result-group"><h3>01 · Ostatni zakup</h3>
+              {groupedResults.last_purchase ? <article className="history-result">
+                <strong>{groupedResults.last_purchase.title}</strong>
+                <p>{groupedResults.last_purchase.seller_name || "Sprzedawca nieznany"} · {groupedResults.last_purchase.ordered_at ? new Date(groupedResults.last_purchase.ordered_at).toLocaleDateString("pl-PL") : "Data nieznana"}</p>
+                <p>Ilość: {groupedResults.last_purchase.quantity} · Historyczna cena: {groupedResults.last_purchase.line_total ? groupedResults.last_purchase.line_total + " " + groupedResults.last_purchase.currency : "Nieznana"}</p>
+                {groupedResults.last_purchase.product_url && <a href={groupedResults.last_purchase.product_url} target="_blank" rel="noreferrer">Otwórz historyczny produkt</a>}
+              </article> : <p>Brak pasującego zakupu w wybranym zakresie historii.</p>}
+            </section>
+            <section className="result-group"><h3>02 · Aktualne oferty ostatniego sprzedawcy</h3>
+              {groupedResults.last_seller_offers.length ? groupedResults.last_seller_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Brak potwierdzonych aktualnych ofert tego sprzedawcy.</p>}
+            </section>
+            <section className="result-group"><h3>03 · Oficjalny sklep producenta</h3>
+              {groupedResults.manufacturer_offers.length ? groupedResults.manufacturer_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Brak zweryfikowanych ofert oficjalnego sklepu producenta.</p>}
+            </section>
+            <section className="result-group"><h3>04 · Podobne produkty</h3>
+              {groupedResults.similar_products.length ? groupedResults.similar_products.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Nie znaleziono podobnych produktów.</p>}
+            </section>
           </div>}
-        </div>
       </section>}
       <footer className="footer">
         <span>SHOPPING AGENT <span className="footer-dot">·</span> PHASE 2A</span>
