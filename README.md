@@ -10,7 +10,7 @@ Standalone shopping research assistant. This repository is deliberately separate
 - Purchase-history persistence foundation: source connections, orders, items, costs, evidence references and import-run audit.
 - Separate frontend/backend dependencies and GitHub Actions checks.
 
-**Not implemented yet:** Gmail OAuth, mailbox search/import, Allegro buyer account integration, marketplace search, scraping, offer retrieval, checkout, order submission or payment. The PWA currently validates and summarizes a request locally; it does not submit it.
+**Current integration boundary:** a server-side SerpApi Google Shopping adapter is available behind `SERPAPI_API_KEY`; it is not yet exposed through an authenticated search endpoint or connected to the PWA. Gmail mailbox search/import, Allegro buyer account integration, offer ranking, checkout, order submission and payment are not implemented. The PWA currently validates and summarizes a request locally; it does not submit it.
 
 ## Run locally
 
