@@ -10,6 +10,7 @@ from app.shopping.auth_api import _session_payload
 from app.shopping.models import ShoppingOrder, ShoppingOrderItem
 from app.shopping.oauth_config import get_connect_key
 from app.shopping.schemas import DEFAULT_SOURCES, ShoppingPolicy
+from app.shopping.serpapi import SerpApiError, SerpApiShoppingProvider
 
 router = APIRouter(prefix="/api/shopping", tags=["shopping"])
 
@@ -88,6 +89,56 @@ def search_purchase_history(
                 for item, order in rows
             ],
         }
+
+
+@router.get("/offers/search")
+def search_market_offers(
+    request: Request,
+    q: str = Query(min_length=1, max_length=200),
+    limit: int = Query(default=20, ge=1, le=40),
+):
+    """Search external Google Shopping offers; this endpoint is read-only."""
+    if not _session_payload(request):
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    if not q.strip():
+        raise HTTPException(status_code=422, detail="Search query is empty")
+
+    try:
+        offers = SerpApiShoppingProvider().search(q, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Invalid search request") from exc
+    except SerpApiError as exc:
+        # Do not expose provider response text, request URLs, or credentials.
+        message = str(exc)
+        status_code = 503 if message == "SerpApi is not configured" else 502
+        detail = "Shopping search provider is not configured" if status_code == 503 else "Shopping search provider failed"
+        raise HTTPException(status_code=status_code, detail=detail) from exc
+
+    return {
+        "query": q.strip(),
+        "provider": "google_shopping",
+        "total": len(offers),
+        "offers": [
+            {
+                "title": offer.title,
+                "seller_name": offer.seller_name,
+                "product_url": offer.product_url,
+                "item_price": str(offer.item_price) if offer.item_price is not None else None,
+                "currency": offer.currency,
+                "delivery_price": str(offer.delivery_price) if offer.delivery_price is not None else None,
+                "delivery_text": offer.delivery_text,
+                "product_id": offer.product_id,
+                "availability": offer.availability,
+                "declared_delivery_date": offer.declared_delivery_date,
+                "mandatory_fees": offer.mandatory_fees,
+                "comparable_total": (
+                    str(offer.comparable_total) if offer.comparable_total is not None else None
+                ),
+            }
+            for offer in offers
+        ],
+    }
 
 
 @router.get("/orders")
