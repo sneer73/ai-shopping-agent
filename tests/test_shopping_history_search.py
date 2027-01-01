@@ -23,7 +23,7 @@ def _database(monkeypatch):
     Base.metadata.create_all(engine)
     Session = sessionmaker(bind=engine, expire_on_commit=False)
     monkeypatch.setattr(shopping_api, "create_session_factory", lambda: Session)
-    monkeypatch.setattr(shopping_api, "_session_payload", lambda request: {"email": "blatka@gmail.com"})
+    monkeypatch.setattr(shopping_api, "_session_payload", lambda request: {"email": "blatka@gmail.com", "google_sub": "gmail-test"})
     with Session() as session:
         source = ShoppingSourceConnection(
             provider="gmail",
@@ -49,6 +49,33 @@ def _database(monkeypatch):
             quantity=Decimal("1"),
             unit_price=Decimal("89.99"),
             line_total=Decimal("89.99"),
+            condition="new",
+        ))
+        # A second Google account's matching history must never leak into this session.
+        other_source = ShoppingSourceConnection(
+            provider="gmail",
+            external_account_id="another-google-account",
+            status="connected",
+        )
+        session.add(other_source)
+        session.flush()
+        other_order = ShoppingOrder(
+            source_connection_id=other_source.id,
+            source_order_id="other-order",
+            deduplication_key="other-order",
+            ordered_at=datetime.now(timezone.utc),
+            seller_name="Private seller",
+            currency="PLN",
+            status="delivered",
+        )
+        session.add(other_order)
+        session.flush()
+        session.add(ShoppingOrderItem(
+            order_id=other_order.id,
+            title="SFD WPC 80 protein vanilla",
+            quantity=Decimal("1"),
+            unit_price=Decimal("79.99"),
+            line_total=Decimal("79.99"),
             condition="new",
         ))
         session.commit()
@@ -81,3 +108,8 @@ def test_history_search_matches_all_query_terms(monkeypatch):
     no_match = client.get("/api/shopping/history/search", params={"q": "SFD chocolate"})
     assert no_match.status_code == 200
     assert no_match.json()["total"] == 0
+
+def test_history_search_requires_google_account_binding(monkeypatch):
+    monkeypatch.setattr(shopping_api, "_session_payload", lambda request: {"email": "blatka@gmail.com"})
+    response = client.get("/api/shopping/history/search", params={"q": "SFD"})
+    assert response.status_code == 403

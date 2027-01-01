@@ -7,7 +7,7 @@ from sqlalchemy.orm import selectinload
 
 from app.db.session import create_session_factory
 from app.shopping.auth_api import _session_payload
-from app.shopping.models import ShoppingOrder, ShoppingOrderItem
+from app.shopping.models import ShoppingOrder, ShoppingOrderItem, ShoppingSourceConnection
 from app.shopping.oauth_config import get_connect_key
 from app.shopping.schemas import DEFAULT_SOURCES, ShoppingPolicy
 from app.shopping.serpapi import SerpApiError, SerpApiShoppingProvider
@@ -37,8 +37,12 @@ def search_purchase_history(
     limit: int = Query(default=50, ge=1, le=100),
 ):
     """Search previously imported order items for the signed-in user."""
-    if not _session_payload(request):
+    identity = _session_payload(request)
+    if not identity:
         raise HTTPException(status_code=401, detail="Not authenticated")
+    google_sub = identity.get("google_sub")
+    if not google_sub:
+        raise HTTPException(status_code=403, detail="Purchase history is not available for this account")
 
     terms = [term for term in q.strip().split() if term]
     if not terms:
@@ -48,7 +52,15 @@ def search_purchase_history(
     statement = (
         select(ShoppingOrderItem, ShoppingOrder)
         .join(ShoppingOrder, ShoppingOrder.id == ShoppingOrderItem.order_id)
-        .where(and_(*filters))
+        .join(ShoppingSourceConnection, ShoppingSourceConnection.id == ShoppingOrder.source_connection_id)
+        .where(
+            and_(
+                *filters,
+                ShoppingSourceConnection.provider == "gmail",
+                ShoppingSourceConnection.external_account_id == google_sub,
+                ShoppingSourceConnection.status == "connected",
+            )
+        )
         .order_by(ShoppingOrder.ordered_at.desc().nullslast(), ShoppingOrder.id.desc())
         .limit(limit)
     )
