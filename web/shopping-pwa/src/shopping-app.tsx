@@ -13,7 +13,7 @@ type HistoryMatch = {
 };
 
 type ShoppingOffer = { title: string; seller_name: string | null; product_url: string | null; item_price: string | null; currency: string | null; delivery_price: string | null; delivery_text: string | null; match_quality: string; availability: string; comparable_total: string | null; };
-type GroupedSearch = { query: string; offer_query: string; provider: string; last_purchase: HistoryMatch | null; last_seller_offers: ShoppingOffer[]; manufacturer_offers: ShoppingOffer[]; manufacturer_offers_status: string; similar_products: ShoppingOffer[]; };
+type GroupedSearch = { query: string; offer_query: string; provider: string; last_purchase: HistoryMatch | null; history_matches: HistoryMatch[]; history_match_count: number; last_seller_offers: ShoppingOffer[]; manufacturer_offers: ShoppingOffer[]; manufacturer_offers_status: string; similar_products: ShoppingOffer[]; };
 function OfferCard({ offer }: { offer: ShoppingOffer }) {
   return <article className="history-result offer-result">
     <strong>{offer.title}</strong>
@@ -308,13 +308,13 @@ export default function ShoppingApp() {
           </button>
           {historyError && <p className="error-message" role="alert">{historyError}</p>}
           {groupedResults && <div className="grouped-results" aria-live="polite">
-            <section className="result-group"><h3>01 · Ostatni zakup</h3>
-              {groupedResults.last_purchase ? <article className="history-result">
-                <strong>{groupedResults.last_purchase.title}</strong>
-                <p>{groupedResults.last_purchase.seller_name || "Sprzedawca nieznany"} · {groupedResults.last_purchase.ordered_at ? new Date(groupedResults.last_purchase.ordered_at).toLocaleDateString("pl-PL") : "Data nieznana"}</p>
-                <p>Ilość: {groupedResults.last_purchase.quantity} · Historyczna cena: {groupedResults.last_purchase.line_total ? groupedResults.last_purchase.line_total + " " + groupedResults.last_purchase.currency : "Nieznana"}</p>
-                {groupedResults.last_purchase.product_url && <a href={groupedResults.last_purchase.product_url} target="_blank" rel="noreferrer">Otwórz historyczny produkt</a>}
-              </article> : <p>Brak pasującego zakupu w wybranym zakresie historii.</p>}
+            <section className="result-group"><h3>01 · Zakupy znalezione w historii ({groupedResults.history_match_count})</h3>
+              {groupedResults.history_matches.length ? groupedResults.history_matches.map((purchase) => <article className="history-result" key={purchase.item_id}>
+                <strong>{purchase.title}</strong>
+                <p>{purchase.seller_name || "Sprzedawca nieznany"} · {purchase.ordered_at ? new Date(purchase.ordered_at).toLocaleDateString("pl-PL") : "Data nieznana"}</p>
+                <p>Ilość: {purchase.quantity} · Historyczna cena: {purchase.line_total ? purchase.line_total + " " + purchase.currency : "Nieznana"}</p>
+                {purchase.product_url && <a href={purchase.product_url} target="_blank" rel="noreferrer">Otwórz historyczny produkt</a>}
+              </article>) : <p>Brak pasującego zakupu w wybranym zakresie historii.</p>}
             </section>
             <section className="result-group"><h3>02 · Aktualne oferty ostatniego sprzedawcy</h3>
               {groupedResults.last_seller_offers.length ? groupedResults.last_seller_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Brak potwierdzonych aktualnych ofert tego sprzedawcy.</p>}
