@@ -231,6 +231,8 @@ def grouped_shopping_search(
         "offer_query": offer_query,
         "provider": "google_shopping",
         "last_purchase": last_purchase,
+        "history_matches": history["matches"],
+        "history_match_count": history["total"],
         "last_seller_offers": [serialize_offer(offer) for offer in last_seller_offers],
         # The provider does not expose evidence that a seller is the manufacturer's
         # official store. Keep this empty rather than guessing.
