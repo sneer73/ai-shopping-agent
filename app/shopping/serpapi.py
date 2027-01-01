@@ -89,9 +89,10 @@ def _merchant_url(*candidates: object) -> str | None:
             continue
         if parsed.scheme not in {"http", "https"} or not host:
             continue
-        if host == "google.com" or host.endswith(".google.com") or host.endswith(".google.pl") or host == "google.pl":
+        labels = host.split(".")
+        if "google" in labels:
             continue
-        if host.endswith("serpapi.com"):
+        if host == "serpapi.com" or host.endswith(".serpapi.com"):
             continue
         return url
     return None
@@ -173,7 +174,7 @@ class SerpApiShoppingProvider:
     def _availability(details: object) -> str:
         text = " ".join(str(item) for item in details) if isinstance(details, list) else str(details or "")
         lowered = text.casefold()
-        if any(term in lowered for term in ("out of stock", "unavailable", "niedostępny", "niedostepny", "brak w magazynie")):
+        if any(term in lowered for term in ("out of stock", "unavailable", "not available", "niedostępny", "niedostepny", "brak w magazynie")):
             return "unavailable"
         if any(term in lowered for term in ("in stock", "available", "dostępny", "w magazynie")):
             return "available"
