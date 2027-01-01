@@ -58,3 +58,29 @@ def test_order_item_condition_defaults_to_unknown():
         session.commit()
         saved = session.query(ShoppingOrderItem).one()
         assert saved.condition == "unknown"
+
+
+def test_order_item_persists_optional_product_identity_fields():
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        source = ShoppingSourceConnection(provider="manual", status="connected", granted_scopes=[])
+        session.add(source)
+        session.flush()
+        order = ShoppingOrder(source=source, deduplication_key="product-identity")
+        order.items.append(ShoppingOrderItem(
+            title="Melvit płatki jaglane błyskawiczne 400 g",
+            ean_gtin="5906827014532",
+            manufacturer="Melvit",
+            brand="Melvit",
+            variant="błyskawiczne",
+            package_size="400 g",
+            normalized_title="melvit platki jaglane blyskawiczne 400 g",
+        ))
+        session.add(order)
+        session.commit()
+        item = session.query(ShoppingOrderItem).one()
+        assert item.ean_gtin == "5906827014532"
+        assert item.brand == "Melvit"
+        assert item.variant == "błyskawiczne"
+        assert item.package_size == "400 g"
