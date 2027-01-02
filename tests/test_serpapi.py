@@ -251,3 +251,36 @@ def test_provider_error_logs_safe_error_class_without_raw_payload(monkeypatch, c
     assert "error_class=quota_or_plan" in caplog.text
     assert "test-secret" not in caplog.text
     assert "not supported by this plan" not in caplog.text
+
+
+def test_google_no_results_is_returned_as_empty_organic_results(monkeypatch, caplog):
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self):
+            return json.dumps({
+                "search_metadata": {"status": "Error"},
+                "error": "Google has not returned any results for this query",
+            }).encode()
+
+    monkeypatch.setattr("app.shopping.serpapi.urlopen", lambda *a, **k: FakeResponse())
+    provider = SerpApiShoppingProvider("test-secret")
+    payload = provider._request_json({"engine": "google", "q": "brand official store"})
+    assert payload == {"organic_results": []}
+    assert "no results" in caplog.text
+    assert "provider error" not in caplog.text
+
+
+def test_google_shopping_no_results_remains_provider_error(monkeypatch):
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self):
+            return json.dumps({
+                "search_metadata": {"status": "Error"},
+                "error": "Google has not returned any results for this query",
+            }).encode()
+
+    monkeypatch.setattr("app.shopping.serpapi.urlopen", lambda *a, **k: FakeResponse())
+    with pytest.raises(SerpApiError):
+        SerpApiShoppingProvider("test-secret")._request_json({"engine": "google_shopping", "q": "product"})
