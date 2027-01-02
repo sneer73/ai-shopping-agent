@@ -70,6 +70,7 @@ export default function ShoppingApp() {
   const [auth, setAuth] = useState<AuthState>({ status: "loading" });
   const [authMessage, setAuthMessage] = useState("");
   const [groupedResults, setGroupedResults] = useState<GroupedSearch | null>(null);
+  const [sellerFilter, setSellerFilter] = useState("all");
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [frontendRevision, setFrontendRevision] = useState("ustalam…");
@@ -204,6 +205,35 @@ export default function ShoppingApp() {
   };
 
   const sourceNames = SOURCES.filter((source) => selectedSources.includes(source.id)).map((source) => source.label);
+
+  const googleOfferGroups = useMemo(() => {
+    const offers = groupedResults?.shopping_offers ?? [];
+    const seenUrls = new Set<string>();
+    const uniqueOffers = offers.filter((offer) => {
+      const url = offer.product_url?.trim().toLowerCase();
+      if (!url) return true;
+      if (seenUrls.has(url)) return false;
+      seenUrls.add(url);
+      return true;
+    });
+    const groups = new Map<string, ShoppingOffer[]>();
+    for (const offer of uniqueOffers) {
+      const seller = offer.seller_name?.trim() || "Sprzedawca nieznany";
+      const key = seller.toLocaleLowerCase("pl-PL");
+      const current = groups.get(key) ?? [];
+      current.push(offer);
+      groups.set(key, current);
+    }
+    const qualityOrder: Record<string, number> = { exact: 0, strong: 1, similar: 2 };
+    return [...groups.entries()]
+      .map(([key, groupOffers]) => ({
+        key,
+        seller: groupOffers[0].seller_name?.trim() || "Sprzedawca nieznany",
+        offers: [...groupOffers].sort((a, b) => (qualityOrder[a.match_quality] ?? 3) - (qualityOrder[b.match_quality] ?? 3)),
+      }))
+      .filter((group) => sellerFilter === "all" || group.key === sellerFilter)
+      .sort((a, b) => a.seller.localeCompare(b.seller, "pl"));
+  }, [groupedResults, sellerFilter]);
 
   const searchPurchaseHistory = async () => {
     setHistoryLoading(true);
@@ -348,7 +378,21 @@ export default function ShoppingApp() {
             </section>
             {groupedResults.source_status.other !== "not_selected" && (
               <section className="result-group"><h3>02 · Aktualne oferty Google Shopping ({groupedResults.shopping_offers.length})</h3>
-              {groupedResults.shopping_offers.length ? groupedResults.shopping_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Google Shopping nie zwrócił aktualnych ofert dla tego zapytania.</p>}
+              {groupedResults.shopping_offers.length ? <>
+                <p className="offer-summary">Znaleziono {groupedResults.shopping_offers.length} wyników · pogrupowano według sprzedawcy.</p>
+                <label className="seller-filter-label" htmlFor="seller-filter">Pokaż sprzedawcę</label>
+                <select id="seller-filter" className="seller-filter" value={sellerFilter} onChange={(event) => setSellerFilter(event.target.value)}>
+                  <option value="all">Wszyscy sprzedawcy</option>
+                  {[...new Map(groupedResults.shopping_offers.map((offer) => {
+                    const name = offer.seller_name?.trim() || "Sprzedawca nieznany";
+                    return [name.toLocaleLowerCase("pl-PL"), name] as const;
+                  })).entries()].sort((a, b) => a[1].localeCompare(b[1], "pl")).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+                </select>
+                {googleOfferGroups.map((group) => <div className="seller-group" key={group.key}>
+                  <h4>{group.seller} <span>({group.offers.length})</span></h4>
+                  {group.offers.map((offer, index) => <OfferCard key={offer.product_url || group.key + index} offer={offer} />)}
+                </div>)}
+              </> : <p>Google Shopping nie zwrócił aktualnych ofert dla tego zapytania.</p>}
             </section>
             )}
             
