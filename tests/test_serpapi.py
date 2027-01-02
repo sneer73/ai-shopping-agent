@@ -286,3 +286,43 @@ def test_google_shopping_no_results_remains_provider_error(monkeypatch):
     monkeypatch.setattr("app.shopping.serpapi.urlopen", lambda *a, **k: FakeResponse())
     with pytest.raises(SerpApiError):
         SerpApiShoppingProvider("test-secret")._request_json({"engine": "google_shopping", "q": "product"})
+
+
+
+def test_official_store_prefers_brand_domain_from_shopping_candidates(monkeypatch):
+    calls = []
+
+    class FakeResponse:
+        def __init__(self, payload):
+            self.payload = payload
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self): return json.dumps(self.payload).encode()
+
+    def fake_urlopen(request, timeout):
+        params = parse_qs(urlparse(request.full_url).query)
+        calls.append(params)
+        if params["q"][0].startswith('"SFD"'):
+            return FakeResponse({"organic_results": []})
+        if params["q"][0].startswith("site:sklep.sfd.pl"):
+            return FakeResponse({"organic_results": [{
+                "title": "SFD WPC 80 Protein Vanilla 700 g",
+                "link": "https://sklep.sfd.pl/wpc-80-vanilla",
+                "snippet": "89,99 zł",
+            }]})
+        raise AssertionError(params["q"][0])
+
+    monkeypatch.setattr("app.shopping.serpapi.urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        "app.shopping.serpapi.SerpApiShoppingProvider._product_page_data",
+        lambda self, url: ("SFD WPC 80 Protein Vanilla 700 g", Decimal("89.99"), "available"),
+    )
+    status, offers = SerpApiShoppingProvider("test-secret").search_official_store(
+        "SFD WPC 80 protein vanilla",
+        brand="SFD",
+        candidate_domains=["sklep.sfd.pl"],
+    )
+    assert status == "found"
+    assert len(offers) == 1
+    assert offers[0].product_url == "https://sklep.sfd.pl/wpc-80-vanilla"
+    assert calls[1]["q"] == ["site:sklep.sfd.pl SFD WPC 80 protein vanilla"]
