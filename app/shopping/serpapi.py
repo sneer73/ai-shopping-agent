@@ -351,7 +351,7 @@ class SerpApiShoppingProvider:
         except (HTTPError, URLError, TimeoutError, OSError, UnicodeDecodeError):
             return None, None, None
         scripts = re.findall(
-            r"<script[^>]+type=[\"']application/ld\\+json[\"'][^>]*>(.*?)</script>",
+            r"<script[^>]+type=[\"']application/ld\+json[\"'][^>]*>(.*?)</script>",
             html, flags=re.I | re.S,
         )
 
@@ -456,7 +456,7 @@ class SerpApiShoppingProvider:
                 continue
             price = page_price
             if price is None:
-                match = re.search(r"([0-9][0-9\\s.,]*)\\s*(?:PLN|zł)", snippet, re.I)
+                match = re.search(r"([0-9][0-9\s.,]*)\s*(?:PLN|zł)", snippet, re.I)
                 if match:
                     raw = match.group(1).replace(" ", "")
                     raw = raw.replace(".", "").replace(",", ".") if "," in raw else raw
