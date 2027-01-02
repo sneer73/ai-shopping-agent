@@ -379,7 +379,7 @@ export default function ShoppingApp() {
             {groupedResults.source_status.other !== "not_selected" && (
               <section className="result-group"><h3>02 · Aktualne oferty Google Shopping ({groupedResults.shopping_offers.length})</h3>
               {groupedResults.shopping_offers.length ? <>
-                <p className="offer-summary">Znaleziono {groupedResults.shopping_offers.length} wyników · {googleOfferGroups.reduce((count, group) => count + group.offers.length, 0)} po usunięciu powtórzeń adresów.</p>
+                <p className="offer-summary">Znaleziono {groupedResults.shopping_offers.length} wyników · pogrupowano według sprzedawcy.</p>
                 <label className="seller-filter-label" htmlFor="seller-filter">Pokaż sprzedawcę</label>
                 <select id="seller-filter" className="seller-filter" value={sellerFilter} onChange={(event) => setSellerFilter(event.target.value)}>
                   <option value="all">Wszyscy sprzedawcy</option>
