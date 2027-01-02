@@ -9,7 +9,7 @@ from app.db.session import create_session_factory
 from app.shopping.auth_api import _session_payload
 from app.shopping.models import ShoppingOrder, ShoppingOrderItem, ShoppingSourceConnection
 from app.shopping.oauth_config import get_connect_key
-from app.shopping.schemas import DEFAULT_SOURCES, ShoppingPolicy
+from app.shopping.schemas import DEFAULT_SOURCES, ShoppingPolicy, ShoppingSource
 from app.shopping.serpapi import SerpApiError, SerpApiShoppingProvider
 
 router = APIRouter(prefix="/api/shopping", tags=["shopping"])
@@ -167,8 +167,9 @@ def grouped_shopping_search(
     request: Request,
     q: str = Query(min_length=1, max_length=200),
     history_lookback_months: int | None = Query(default=24, ge=1, le=240),
+    sources: list[ShoppingSource] | None = Query(default=None),
 ):
-    """Return purchase history and conservatively grouped current shopping results."""
+    """Return purchase history and offers only from explicitly enabled integrations."""
     identity = _session_payload(request)
     if not identity:
         raise HTTPException(status_code=401, detail="Not authenticated")
@@ -176,6 +177,9 @@ def grouped_shopping_search(
         raise HTTPException(status_code=403, detail="Purchase history is not available for this account")
     if not q.strip():
         raise HTTPException(status_code=422, detail="Search query is empty")
+    selected_sources = set(sources if sources is not None else DEFAULT_SOURCES)
+    if not selected_sources:
+        raise HTTPException(status_code=422, detail="Select at least one search source")
 
     history = search_purchase_history(
         request,
@@ -187,15 +191,17 @@ def grouped_shopping_search(
     offer_query = last_purchase["title"] if last_purchase else q.strip()
 
     provider = SerpApiShoppingProvider()
-    try:
-        offers = provider.search(offer_query, limit=40)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="Invalid search request") from exc
-    except SerpApiError as exc:
-        message = str(exc)
-        status_code = 503 if message == "SerpApi is not configured" else 502
-        detail = "Shopping search provider is not configured" if status_code == 503 else "Shopping search provider failed"
-        raise HTTPException(status_code=status_code, detail=detail) from exc
+    offers = []
+    if ShoppingSource.OTHER in selected_sources:
+        try:
+            offers = provider.search(offer_query, limit=40)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Invalid search request") from exc
+        except SerpApiError as exc:
+            message = str(exc)
+            status_code = 503 if message == "SerpApi is not configured" else 502
+            detail = "Shopping search provider is not configured" if status_code == 503 else "Shopping search provider failed"
+            raise HTTPException(status_code=status_code, detail=detail) from exc
 
     # Reuse direct Shopping merchant domains when the seller name and domain
     # both identify the historical brand. This gives manufacturer lookup a
@@ -223,14 +229,17 @@ def grouped_shopping_search(
 
     # Manufacturer discovery is an optional enrichment. A failure in this
     # secondary Google engine must never hide successful Shopping results.
-    try:
-        manufacturer_status, manufacturer_offers = provider.search_official_store(
-            offer_query,
-            brand=brand,
-            candidate_domains=candidate_domains,
-        )
-    except (ValueError, SerpApiError):
-        manufacturer_status, manufacturer_offers = "temporarily_unavailable", []
+    manufacturer_offers = []
+    manufacturer_status = "not_selected"
+    if ShoppingSource.PRODUCER in selected_sources:
+        try:
+            manufacturer_status, manufacturer_offers = provider.search_official_store(
+                offer_query,
+                brand=brand,
+                candidate_domains=candidate_domains,
+            )
+        except (ValueError, SerpApiError):
+            manufacturer_status, manufacturer_offers = "temporarily_unavailable", []
 
     def serialize_offer(offer):
         return {
@@ -269,6 +278,17 @@ def grouped_shopping_search(
         "query": q.strip(),
         "offer_query": offer_query,
         "provider": "google_shopping",
+        "selected_sources": [source.value for source in DEFAULT_SOURCES if source in selected_sources],
+        "source_status": {
+            "allegro": "not_integrated" if ShoppingSource.ALLEGRO in selected_sources else "not_selected",
+            "amazon": "not_integrated" if ShoppingSource.AMAZON in selected_sources else "not_selected",
+            "olx": "not_integrated" if ShoppingSource.OLX in selected_sources else "not_selected",
+            "zalando": "not_integrated" if ShoppingSource.ZALANDO in selected_sources else "not_selected",
+            "producer": manufacturer_status,
+            "ceneo": "not_integrated" if ShoppingSource.CENEO in selected_sources else "not_selected",
+            "pepper": "not_integrated" if ShoppingSource.PEPPER in selected_sources else "not_selected",
+            "other": "searched" if ShoppingSource.OTHER in selected_sources else "not_selected",
+        },
         "last_purchase": last_purchase,
         "history_matches": history["matches"],
         "history_match_count": history["total"],
