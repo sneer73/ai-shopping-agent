@@ -7,12 +7,12 @@ from app.shopping.schemas import (
     ShoppingPolicy, ShoppingRequestPreview, ShoppingSource,
 )
 
-def test_default_policy_uses_24_months_and_all_six_sources():
+def test_default_policy_uses_24_months_and_all_eight_sources():
     policy = ShoppingPolicy()
     assert policy.history_lookback_months == 24
     assert policy.require_known_delivery_cost is True
     assert set(policy.sources) == set(ShoppingSource)
-    assert len(DEFAULT_SOURCES) == 6
+    assert len(DEFAULT_SOURCES) == 8
 
 def test_request_requires_user_selected_latest_delivery_date():
     request = ShoppingRequestPreview(
