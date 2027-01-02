@@ -93,3 +93,36 @@ def test_market_offer_search_hides_provider_errors(monkeypatch):
     assert response.status_code == 502
     assert response.json()["detail"] == "Shopping search provider failed"
     assert "sensitive" not in response.text
+
+
+
+def test_grouped_search_runs_pepper_rss_only_when_selected(monkeypatch):
+    monkeypatch.setattr(shopping_api, "_session_payload", lambda request: {"google_sub": "google-user"})
+    monkeypatch.setattr(
+        shopping_api,
+        "search_purchase_history",
+        lambda *args, **kwargs: {"matches": [], "total": 0},
+    )
+    called = {}
+
+    def fake_pepper_search(query, *, limit):
+        called["query"] = query
+        called["limit"] = limit
+        return [{
+            "title": "Kawa ziarnista Lavazza 1 kg",
+            "description": "Dobra cena",
+            "link": "https://www.pepper.pl/promocje/kawa-123",
+            "match_quality": "unknown",
+        }]
+
+    monkeypatch.setattr(shopping_api, "search_pepper_rss", fake_pepper_search)
+    response = client.get(
+        "/api/shopping/search",
+        params=[("q", "kawa Lavazza"), ("sources", "pepper")],
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert called == {"query": "kawa Lavazza", "limit": 30}
+    assert payload["source_status"]["pepper"] == "searched"
+    assert payload["pepper_deals"][0]["title"] == "Kawa ziarnista Lavazza 1 kg"
