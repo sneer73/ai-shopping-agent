@@ -186,8 +186,13 @@ def grouped_shopping_search(
     last_purchase = history["matches"][0] if history["matches"] else None
     offer_query = last_purchase["title"] if last_purchase else q.strip()
 
+    provider = SerpApiShoppingProvider()
     try:
-        offers = SerpApiShoppingProvider().search(offer_query, limit=40)
+        offers = provider.search(offer_query, limit=40)
+        manufacturer_status, manufacturer_offers = provider.search_official_store(
+            offer_query,
+            brand=(last_purchase or {}).get("brand") or (last_purchase or {}).get("manufacturer"),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid search request") from exc
     except SerpApiError as exc:
@@ -234,10 +239,10 @@ def grouped_shopping_search(
         "history_matches": history["matches"],
         "history_match_count": history["total"],
         "last_seller_offers": [serialize_offer(offer) for offer in last_seller_offers],
-        # The provider does not expose evidence that a seller is the manufacturer's
-        # official store. Keep this empty rather than guessing.
-        "manufacturer_offers": [],
-        "manufacturer_offers_status": "not_verified",
+        # This group is populated only after Google discovery identifies a
+        # candidate official domain and the product page strongly matches.
+        "manufacturer_offers": [serialize_offer(offer) for offer in manufacturer_offers],
+        "manufacturer_offers_status": manufacturer_status,
         "similar_products": [serialize_offer(offer) for offer in similar_products],
     }
 

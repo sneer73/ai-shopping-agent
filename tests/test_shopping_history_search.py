@@ -184,6 +184,11 @@ def test_grouped_search_uses_latest_purchase_and_keeps_groups_separate(monkeypat
                 offer("Alternative protein banana", "Other seller 4", "similar"),
             ]
 
+        def search_official_store(self, query, *, brand=None):
+            assert query == "SFD WPC 80 protein vanilla"
+            assert brand is None
+            return "found", [offer("SFD WPC 80 protein vanilla 700 g", "SFD", "strong")]
+
     monkeypatch.setattr(shopping_api, "SerpApiShoppingProvider", FakeProvider)
     response = client.get("/api/shopping/search", params={"q": "SFD"})
 
@@ -192,8 +197,9 @@ def test_grouped_search_uses_latest_purchase_and_keeps_groups_separate(monkeypat
     assert payload["last_purchase"]["seller_name"] == "Example seller"
     assert payload["offer_query"] == "SFD WPC 80 protein vanilla"
     assert [item["seller_name"] for item in payload["last_seller_offers"]] == ["Example seller"]
-    assert payload["manufacturer_offers"] == []
-    assert payload["manufacturer_offers_status"] == "not_verified"
+    assert len(payload["manufacturer_offers"]) == 1
+    assert payload["manufacturer_offers"][0]["seller_name"] == "SFD"
+    assert payload["manufacturer_offers_status"] == "found"
     assert len(payload["similar_products"]) == 3
     assert all(item["match_quality"] == "similar" for item in payload["similar_products"])
 
