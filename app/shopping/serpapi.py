@@ -351,7 +351,7 @@ class SerpApiShoppingProvider:
         except (HTTPError, URLError, TimeoutError, OSError, UnicodeDecodeError):
             return None, None, None
         scripts = re.findall(
-            r'<script[^>]+type=["\\']application/ld\\+json["\\'][^>]*>(.*?)</script>',
+            r"<script[^>]+type=[\"']application/ld\\+json[\"'][^>]*>(.*?)</script>",
             html, flags=re.I | re.S,
         )
 
