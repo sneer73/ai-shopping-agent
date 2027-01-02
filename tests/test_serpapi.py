@@ -325,7 +325,7 @@ def test_official_store_prefers_brand_domain_from_shopping_candidates(monkeypatc
     assert status == "found"
     assert len(offers) == 1
     assert offers[0].product_url == "https://sklep.sfd.pl/wpc-80-vanilla"
-    assert calls[1]["q"] == ["site:sklep.sfd.pl SFD WPC 80 protein vanilla"]
+    assert calls[1]["q"] == ["site:sklep.sfd.pl sfd wpc 80 vanilla"]
 
 
 
