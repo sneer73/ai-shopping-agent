@@ -246,7 +246,7 @@ def grouped_shopping_search(
     pepper_status = "not_selected"
     if ShoppingSource.PEPPER in selected_sources:
         try:
-            pepper_deals = search_pepper_rss(offer_query, limit=30)
+            pepper_deals = search_pepper_rss(q.strip(), limit=30)
             pepper_status = "searched" if pepper_deals else "no_results"
         except PepperFeedError:
             pepper_status = "temporarily_unavailable"
