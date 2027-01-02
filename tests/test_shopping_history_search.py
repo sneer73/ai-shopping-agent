@@ -197,6 +197,9 @@ def test_grouped_search_uses_latest_purchase_and_keeps_groups_separate(monkeypat
     assert payload["last_purchase"]["seller_name"] == "Example seller"
     assert payload["offer_query"] == "SFD WPC 80 protein vanilla"
     assert [item["seller_name"] for item in payload["last_seller_offers"]] == ["Example seller"]
+    assert [item["seller_name"] for item in payload["shopping_offers"]] == [
+        "Example seller", "Different seller", "Other seller 1", "Other seller 2", "Other seller 3", "Other seller 4"
+    ]
     assert len(payload["manufacturer_offers"]) == 1
     assert payload["manufacturer_offers"][0]["seller_name"] == "SFD"
     assert payload["manufacturer_offers_status"] == "found"
