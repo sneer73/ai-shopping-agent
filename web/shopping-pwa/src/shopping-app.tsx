@@ -70,7 +70,7 @@ export default function ShoppingApp() {
   const [auth, setAuth] = useState<AuthState>({ status: "loading" });
   const [authMessage, setAuthMessage] = useState("");
   const [groupedResults, setGroupedResults] = useState<GroupedSearch | null>(null);
-  const [sellerFilter, setSellerFilter] = useState("all");
+  const [selectedSellerFilters, setSelectedSellerFilters] = useState<string[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [frontendRevision, setFrontendRevision] = useState("ustalam…");
@@ -231,9 +231,9 @@ export default function ShoppingApp() {
         seller: groupOffers[0].seller_name?.trim() || "Sprzedawca nieznany",
         offers: [...groupOffers].sort((a, b) => (qualityOrder[a.match_quality] ?? 3) - (qualityOrder[b.match_quality] ?? 3)),
       }))
-      .filter((group) => sellerFilter === "all" || group.key === sellerFilter)
+      .filter((group) => selectedSellerFilters.length === 0 || selectedSellerFilters.includes(group.key))
       .sort((a, b) => a.seller.localeCompare(b.seller, "pl"));
-  }, [groupedResults, sellerFilter]);
+  }, [groupedResults, selectedSellerFilters]);
 
   const searchPurchaseHistory = async () => {
     setHistoryLoading(true);
@@ -380,14 +380,22 @@ export default function ShoppingApp() {
               <section className="result-group"><h3>02 · Aktualne oferty Google Shopping ({groupedResults.shopping_offers.length})</h3>
               {groupedResults.shopping_offers.length ? <>
                 <p className="offer-summary">Znaleziono {groupedResults.shopping_offers.length} wyników · pogrupowano według sprzedawcy.</p>
-                <label className="seller-filter-label" htmlFor="seller-filter">Pokaż sprzedawcę</label>
-                <select id="seller-filter" className="seller-filter" value={sellerFilter} onChange={(event) => setSellerFilter(event.target.value)}>
-                  <option value="all">Wszyscy sprzedawcy</option>
+                <div className="seller-filter-label">Filtruj sprzedawców</div>
+                <details className="seller-filter-panel">
+                  <summary>{selectedSellerFilters.length === 0 ? "Wszyscy sprzedawcy" : `Wybrano: ${selectedSellerFilters.length}`}</summary>
+                  <div className="seller-filter-actions">
+                    <button type="button" onClick={() => setSelectedSellerFilters([])}>Wszyscy</button>
+                    <button type="button" onClick={() => setSelectedSellerFilters([...new Set(groupedResults.shopping_offers.map((offer) => (offer.seller_name?.trim() || "Sprzedawca nieznany").toLocaleLowerCase("pl-PL")))])}>Zaznacz wszystkich</button>
+                  </div>
                   {[...new Map(groupedResults.shopping_offers.map((offer) => {
                     const name = offer.seller_name?.trim() || "Sprzedawca nieznany";
                     return [name.toLocaleLowerCase("pl-PL"), name] as const;
-                  })).entries()].sort((a, b) => a[1].localeCompare(b[1], "pl")).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-                </select>
+                  })).entries()].sort((a, b) => a[1].localeCompare(b[1], "pl")).map(([key, name]) => <label className="seller-filter-option" key={key}>
+                    <input type="checkbox" checked={selectedSellerFilters.includes(key)}
+                      onChange={(event) => setSelectedSellerFilters((current) => event.target.checked ? [...current, key] : current.filter((item) => item !== key))} />
+                    <span>{name}</span>
+                  </label>)}
+                </details>
                 {googleOfferGroups.map((group) => <div className="seller-group" key={group.key}>
                   <h4>{group.seller} <span>({group.offers.length})</span></h4>
                   {group.offers.map((offer, index) => <OfferCard key={offer.product_url || group.key + index} offer={offer} />)}

@@ -129,7 +129,13 @@ button { cursor: pointer; }
 
 .offer-summary { margin: 0 0 10px !important; color: #78857b !important; font-size: 10px !important; }
 .seller-filter-label { display: block; margin: 12px 0 6px; color: #526057; font-size: 10px; font-weight: 700; }
-.seller-filter { width: 100%; min-height: 39px; padding: 0 10px; border: 1px solid #dfe4dd; border-radius: 8px; color: #35463b; background: #fcfcfa; font: inherit; font-size: 11px; }
+.seller-filter-panel { border: 1px solid #dfe4dd; border-radius: 8px; color: #35463b; background: #fcfcfa; font-size: 11px; }
+.seller-filter-panel > summary { padding: 11px 12px; cursor: pointer; font-weight: 600; }
+.seller-filter-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 10px; border-top: 1px solid #e8ece6; }
+.seller-filter-actions button { padding: 5px 8px; border: 1px solid #dfe4dd; border-radius: 6px; color: #41594b; background: white; font-size: 10px; }
+.seller-filter-option { display: flex; align-items: center; gap: 9px; padding: 8px 11px; border-top: 1px solid #edf0eb; cursor: pointer; }
+.seller-filter-option input { width: 16px; height: 16px; accent-color: var(--green); }
+.seller-filter-option span { overflow-wrap: anywhere; }
 .seller-group { margin-top: 15px; padding-top: 12px; border-top: 1px solid #edf0eb; }
 .seller-group h4 { margin: 0 0 9px; color: #405447; font-size: 11px; }
 .seller-group h4 span { color: #929b94; font-weight: 500; }
