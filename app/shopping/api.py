@@ -193,16 +193,17 @@ def grouped_shopping_search(
 
     provider = SerpApiShoppingProvider()
     offers = []
+    other_status = "not_selected"
     if ShoppingSource.OTHER in selected_sources:
         try:
             offers = provider.search(offer_query, limit=40)
+            other_status = "searched" if offers else "no_results"
         except ValueError as exc:
             raise HTTPException(status_code=422, detail="Invalid search request") from exc
-        except SerpApiError as exc:
-            message = str(exc)
-            status_code = 503 if message == "SerpApi is not configured" else 502
-            detail = "Shopping search provider is not configured" if status_code == 503 else "Shopping search provider failed"
-            raise HTTPException(status_code=status_code, detail=detail) from exc
+        except SerpApiError:
+            # Google Shopping is optional: keep history and other integrations
+            # visible when this provider is temporarily unavailable.
+            other_status = "temporarily_unavailable"
 
     # Reuse direct Shopping merchant domains when the seller name and domain
     # both identify the historical brand. This gives manufacturer lookup a
@@ -297,7 +298,7 @@ def grouped_shopping_search(
             "producer": manufacturer_status,
             "ceneo": "not_integrated" if ShoppingSource.CENEO in selected_sources else "not_selected",
             "pepper": pepper_status,
-            "other": "searched" if ShoppingSource.OTHER in selected_sources else "not_selected",
+            "other": other_status,
         },
         "last_purchase": last_purchase,
         "history_matches": history["matches"],
