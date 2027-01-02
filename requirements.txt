@@ -7,3 +7,5 @@ psycopg[binary]>=3.2,<4
 google-auth-oauthlib>=1.2,<2
 google-cloud-secret-manager>=2.20,<3
 itsdangerous>=2.2,<3
+curl_cffi>=0.7,<1
+feedparser>=6.0,<7
