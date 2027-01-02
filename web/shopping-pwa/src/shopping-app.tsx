@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  CalendarDays, Check, ChevronDown, Clock3, LogIn, LogOut, Mic, PackageCheck, Search, ShoppingBag, Sparkles, X,
+  CalendarDays, Check, ChevronDown, Clock3, LogIn, LogOut, Mail, Mic, PackageCheck, Search, ShoppingBag, Sparkles, X,
 } from "lucide-react";
 
 type SourceId = "allegro" | "amazon" | "olx" | "zalando" | "producer" | "other";
@@ -70,6 +70,8 @@ export default function ShoppingApp() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState("");
   const [frontendRevision, setFrontendRevision] = useState("ustalam…");
+  const [gmailSyncing, setGmailSyncing] = useState(false);
+  const [gmailSyncMessage, setGmailSyncMessage] = useState("");
 
   const refreshAuth = async (retryUnauthorized = false) => {
     try {
@@ -133,6 +135,23 @@ export default function ShoppingApp() {
     } catch {
       setAuthMessage("Nie udało się wylogować. Spróbuj ponownie.");
     }
+  };
+
+  const syncGmailPurchases = async () => {
+    setGmailSyncing(true);
+    setGmailSyncMessage("");
+    try {
+      const response = await fetch(API_BASE_URL + "/api/connections/gmail/sync", {
+        method: "POST", credentials: "include",
+      });
+      const data = await response.json() as { orders_found?: number; orders_created?: number; orders_skipped_existing?: number; products_created?: number; detail?: string };
+      if (response.status === 401) throw new Error("Sesja wygasła. Zaloguj się ponownie.");
+      if (response.status === 409) throw new Error(data.detail || "Połącz konto Gmail przed synchronizacją.");
+      if (!response.ok) throw new Error(data.detail || "Synchronizacja Gmail nie powiodła się.");
+      setGmailSyncMessage(`Synchronizacja zakończona. Zamówienia: ${data.orders_created || 0} nowych, ${data.orders_skipped_existing || 0} już znanych. Dodane produkty: ${data.products_created || 0}.`);
+    } catch (error) {
+      setGmailSyncMessage(error instanceof Error ? error.message : "Wystąpił błąd synchronizacji.");
+    } finally { setGmailSyncing(false); }
   };
 
   const toggleSource = (id: SourceId) => {
@@ -211,6 +230,9 @@ export default function ShoppingApp() {
           {auth.status === "loading" && <span className="auth-status">Sprawdzam sesję…</span>}
           {auth.status === "signed-in" && <>
             <span className="auth-status signed-in">{auth.email}</span>
+            <button className="auth-button secondary" type="button" onClick={syncGmailPurchases} disabled={gmailSyncing}>
+              <Mail size={15} /> {gmailSyncing ? "Synchronizuję…" : "Aktualizuj zakupy z Gmail"}
+            </button>
             <button className="auth-button secondary" type="button" onClick={logout}><LogOut size={15} /> Wyloguj</button>
           </>}
           {(auth.status === "signed-out" || auth.status === "error") && (
@@ -220,6 +242,7 @@ export default function ShoppingApp() {
         </div>
       </header>
       {authMessage && <p className="auth-message" role="status">{authMessage}</p>}
+      {gmailSyncMessage && <p className="auth-message" role="status">{gmailSyncMessage}</p>}
       <section className="intro">
         <div className="eyebrow"><Sparkles size={14} /> TWÓJ ASYSTENT ZAKUPOWY</div>
         <h1>Znajdź to,<br /><em>czego szukasz.</em></h1>

@@ -331,6 +331,13 @@ def test_gmail_import_execute_rejects_wrong_private_connect_key(monkeypatch):
     assert response.status_code == 401
 
 
+def test_gmail_session_sync_requires_authenticated_same_origin(monkeypatch):
+    monkeypatch.setattr("app.shopping.gmail_connection_api._require_same_origin", lambda request: None)
+    monkeypatch.setattr("app.shopping.gmail_connection_api._session_payload", lambda request: None)
+    response = client.post("/api/connections/gmail/sync")
+    assert response.status_code == 401
+
+
 def test_gmail_router_registers_each_endpoint_exactly_once():
     from app.shopping.gmail_connection_api import router as gmail_router
 
@@ -342,6 +349,7 @@ def test_gmail_router_registers_each_endpoint_exactly_once():
         "/api/connections/gmail/preview",
         "/api/connections/gmail/import-dry-run",
         "/api/connections/gmail/import",
+        "/api/connections/gmail/sync",
         "/api/connections/gmail/forwarded-payment-preview",
     ]
 

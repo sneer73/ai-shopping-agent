@@ -4,7 +4,7 @@ import re
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 
-from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi import APIRouter, Header, HTTPException, Query, Request
 from google.auth.transport.requests import Request as GoogleAuthRequest
 from google.oauth2.credentials import Credentials
 import requests
@@ -12,6 +12,7 @@ from sqlalchemy import select
 
 from app.db.session import create_session_factory
 from app.shopping.gmail_oauth import build_authorization_url, exchange_authorization_code
+from app.shopping.auth_api import _require_same_origin, _session_payload
 from app.shopping.models import ShoppingSourceConnection
 from app.shopping.oauth_config import get_connect_key, get_google_client_config
 from app.shopping.secret_store import GoogleSecretStore
@@ -979,6 +980,26 @@ def gmail_import_execute(x_shopping_connect_key: str = Header(default="")):
                     )
                     if existing is not None:
                         skipped_orders += 1
+                        # Add products missing from a previously incomplete import.
+                        existing_items = session.scalars(
+                            select(ShoppingOrderItem).where(ShoppingOrderItem.order_id == existing.id)
+                        ).all()
+                        existing_keys = {
+                            ((item.product_url or '').strip().casefold(), ' '.join(item.title.casefold().split()), str(item.quantity))
+                            for item in existing_items
+                        }
+                        for product in source_order.get('products', []):
+                            title = (product.get('name') or 'Unknown product')[:1000]
+                            quantity = Decimal(str(product.get('quantity') or '1'))
+                            product_url = product.get('product_url')
+                            key = ((product_url or '').strip().casefold(), ' '.join(title.casefold().split()), str(quantity))
+                            if key in existing_keys:
+                                continue
+                            unit_price = money(product.get('unit_price'))
+                            line_total = (unit_price * quantity).quantize(Decimal('0.01')) if unit_price is not None else None
+                            session.add(ShoppingOrderItem(order_id=existing.id, title=title, quantity=quantity, unit_price=unit_price, line_total=line_total, product_url=product_url, condition='new'))
+                            created_items += 1
+                            existing_keys.add(key)
                         continue
 
                     ordered_at = None
@@ -1191,5 +1212,24 @@ def gmail_forwarded_payment_preview(x_shopping_connect_key: str = Header(default
 # /preview, /status, /test-read, /authorize and /callback are registered
 # exactly once by their decorators above. Register only the additional operations here.
 router.add_api_route("/import-dry-run", gmail_import_dry_run, methods=["GET"])
+def gmail_import_execute_session(request: Request):
+    """Run Gmail import for the authenticated PWA user; never expose the connect key."""
+    _require_same_origin(request)
+    identity = _session_payload(request)
+    if not identity or not identity.get('google_sub'):
+        raise HTTPException(status_code=401, detail='Not authenticated')
+    Session = create_session_factory()
+    with Session() as session:
+        connection = session.scalar(select(ShoppingSourceConnection).where(
+            ShoppingSourceConnection.provider == 'gmail',
+            ShoppingSourceConnection.external_account_id == identity['google_sub'],
+            ShoppingSourceConnection.status == 'connected',
+        ))
+        if connection is None or not connection.token_secret_ref:
+            raise HTTPException(status_code=409, detail='Gmail is not connected for this account')
+    return gmail_import_execute(x_shopping_connect_key=get_connect_key())
+
+
+router.add_api_route('/sync', gmail_import_execute_session, methods=['POST'])
 router.add_api_route("/import", gmail_import_execute, methods=["POST"])
 router.add_api_route("/forwarded-payment-preview", gmail_forwarded_payment_preview, methods=["GET"])
