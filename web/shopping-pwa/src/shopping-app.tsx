@@ -13,7 +13,8 @@ type HistoryMatch = {
 };
 
 type ShoppingOffer = { title: string; seller_name: string | null; product_url: string | null; item_price: string | null; currency: string | null; delivery_price: string | null; delivery_text: string | null; match_quality: string; availability: string; comparable_total: string | null; };
-type GroupedSearch = { query: string; offer_query: string; provider: string; last_purchase: HistoryMatch | null; history_matches: HistoryMatch[]; history_match_count: number; last_seller_offers: ShoppingOffer[]; shopping_offers: ShoppingOffer[]; manufacturer_offers: ShoppingOffer[]; manufacturer_offers_status: string; similar_products: ShoppingOffer[]; selected_sources: SourceId[]; source_status: Record<SourceId, string>; };
+type PepperDeal = { title: string; description: string; link: string; match_quality: string; };
+type GroupedSearch = { query: string; offer_query: string; provider: string; last_purchase: HistoryMatch | null; history_matches: HistoryMatch[]; history_match_count: number; last_seller_offers: ShoppingOffer[]; shopping_offers: ShoppingOffer[]; manufacturer_offers: ShoppingOffer[]; manufacturer_offers_status: string; pepper_deals: PepperDeal[]; similar_products: ShoppingOffer[]; selected_sources: SourceId[]; source_status: Record<SourceId, string>; };
 function OfferCard({ offer }: { offer: ShoppingOffer }) {
   return <article className="history-result offer-result">
     <strong>{offer.title}</strong>
@@ -328,9 +329,9 @@ export default function ShoppingApp() {
           <div className="summary-row"><span>Źródła</span><strong>{sourceNames.join(", ")}</strong></div>
           <div className="summary-row"><span>Historia</span><strong>{lookback === "24" ? "24 miesiące" : "Cała dostępna"}</strong></div>
           <div className="summary-row"><span>Termin</span><strong>{new Date(`${deadline}T12:00:00`).toLocaleDateString("pl-PL")}</strong></div>
-          <div className="notice"><strong>Wybrane źródła zostaną przekazane do wyszukiwania.</strong> Na tym etapie aktywne integracje obejmują ogólne wyniki Google Shopping („Pozostałe sklepy”) oraz wyszukiwanie sklepów producentów. Ceneo, Pepper, Allegro, Amazon, OLX i Zalando są widoczne jako źródła do uruchomienia, ale ich dedykowane integracje nie są jeszcze podłączone.</div>
+          <div className="notice"><strong>Wybrane źródła zostaną przekazane do wyszukiwania.</strong> Pepper jest przeszukiwany przez publiczny kanał RSS. Pozostałe źródła będą uruchamiane zgodnie z dostępnymi integracjami.</div>
           <button className="submit-button" type="button" onClick={searchPurchaseHistory} disabled={historyLoading}>
-            {historyLoading ? "Szukam produktów i ofert…" : "Wyszukaj w czterech sekcjach"} <Search size={18} />
+            {historyLoading ? "Szukam produktów i ofert…" : "Wyszukaj produkty i oferty"} <Search size={18} />
           </button>
           {historyError && <p className="error-message" role="alert">{historyError}</p>}
           {groupedResults && <div className="grouped-results" aria-live="polite">
@@ -343,7 +344,7 @@ export default function ShoppingApp() {
               </article>) : <p>Brak pasującego zakupu w wybranym zakresie historii.</p>}
             </section>
             <section className="result-group"><h3>Źródła wyszukiwania</h3>
-              {SOURCES.map((source) => <p key={source.id}>{source.label}: {groupedResults.source_status[source.id] === "searched" || groupedResults.source_status[source.id] === "found" ? "sprawdzono" : groupedResults.source_status[source.id] === "not_selected" ? "wyłączone" : groupedResults.source_status[source.id] === "not_integrated" ? "integracja jeszcze niedostępna" : groupedResults.source_status[source.id] || "status nieznany"}</p>)}
+              {SOURCES.map((source) => <p key={source.id}>{source.label}: {groupedResults.source_status[source.id] === "searched" || groupedResults.source_status[source.id] === "found" ? "sprawdzono" : groupedResults.source_status[source.id] === "no_results" ? "brak pasujących wyników" : groupedResults.source_status[source.id] === "temporarily_unavailable" ? "chwilowo niedostępne" : groupedResults.source_status[source.id] === "not_selected" ? "wyłączone" : groupedResults.source_status[source.id] === "not_integrated" ? "integracja jeszcze niedostępna" : groupedResults.source_status[source.id] || "status nieznany"}</p>)}
             </section>
             <section className="result-group"><h3>02 · Aktualne oferty Google Shopping ({groupedResults.shopping_offers.length})</h3>
               {groupedResults.shopping_offers.length ? groupedResults.shopping_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Google Shopping nie zwrócił aktualnych ofert dla tego zapytania.</p>}
@@ -353,6 +354,13 @@ export default function ShoppingApp() {
             </section>
             <section className="result-group"><h3>04 · Oficjalny sklep producenta</h3>
               {groupedResults.manufacturer_offers.length ? groupedResults.manufacturer_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>{groupedResults.manufacturer_offers_status === "temporarily_unavailable" ? "Wyszukiwanie sklepu producenta jest chwilowo niedostępne. Pozostałe wyniki wyszukiwania działają normalnie." : groupedResults.manufacturer_offers_status === "not_verified" ? "Nie udało się wiarygodnie potwierdzić oficjalnej domeny producenta." : "Nie znaleziono pasującego produktu w oficjalnym sklepie producenta."}</p>}
+            </section>
+            <section className="result-group"><h3>05 · Okazje Pepper ({groupedResults.pepper_deals.length})</h3>
+              {groupedResults.pepper_deals.length ? groupedResults.pepper_deals.map((deal, index) => <article className="history-result offer-result" key={deal.link || index}>
+                <strong>{deal.title}</strong>
+                {deal.description && <p>{deal.description}</p>}
+                <a href={deal.link} target="_blank" rel="noreferrer">Otwórz okazję na Pepper</a>
+              </article>) : <p>{groupedResults.source_status.pepper === "temporarily_unavailable" ? "Kanał RSS Pepper jest chwilowo niedostępny." : groupedResults.source_status.pepper === "no_results" ? "Nie znaleziono pasujących okazji w aktualnym kanale RSS Pepper." : "Pepper nie został wybrany do wyszukiwania."}</p>}
             </section>
             <section className="result-group"><h3>05 · Podobne i niezweryfikowane produkty</h3>
               {groupedResults.similar_products.length ? groupedResults.similar_products.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Nie znaleziono podobnych ani niezweryfikowanych kandydatów.</p>}

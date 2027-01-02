@@ -11,6 +11,7 @@ from app.shopping.models import ShoppingOrder, ShoppingOrderItem, ShoppingSource
 from app.shopping.oauth_config import get_connect_key
 from app.shopping.schemas import DEFAULT_SOURCES, ShoppingPolicy, ShoppingSource
 from app.shopping.serpapi import SerpApiError, SerpApiShoppingProvider
+from app.shopping.pepper import PepperFeedError, search_pepper_rss
 
 router = APIRouter(prefix="/api/shopping", tags=["shopping"])
 
@@ -241,6 +242,15 @@ def grouped_shopping_search(
         except (ValueError, SerpApiError):
             manufacturer_status, manufacturer_offers = "temporarily_unavailable", []
 
+    pepper_deals = []
+    pepper_status = "not_selected"
+    if ShoppingSource.PEPPER in selected_sources:
+        try:
+            pepper_deals = search_pepper_rss(offer_query, limit=30)
+            pepper_status = "searched" if pepper_deals else "no_results"
+        except PepperFeedError:
+            pepper_status = "temporarily_unavailable"
+
     def serialize_offer(offer):
         return {
             "title": offer.title,
@@ -286,7 +296,7 @@ def grouped_shopping_search(
             "zalando": "not_integrated" if ShoppingSource.ZALANDO in selected_sources else "not_selected",
             "producer": manufacturer_status,
             "ceneo": "not_integrated" if ShoppingSource.CENEO in selected_sources else "not_selected",
-            "pepper": "not_integrated" if ShoppingSource.PEPPER in selected_sources else "not_selected",
+            "pepper": pepper_status,
             "other": "searched" if ShoppingSource.OTHER in selected_sources else "not_selected",
         },
         "last_purchase": last_purchase,
@@ -298,6 +308,7 @@ def grouped_shopping_search(
         # candidate official domain and the product page strongly matches.
         "manufacturer_offers": [serialize_offer(offer) for offer in manufacturer_offers],
         "manufacturer_offers_status": manufacturer_status,
+        "pepper_deals": pepper_deals,
         "similar_products": [serialize_offer(offer) for offer in similar_products],
     }
 
