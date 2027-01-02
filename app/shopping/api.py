@@ -233,9 +233,12 @@ def grouped_shopping_search(
         if last_seller_key
         and offer.seller_name
         and " ".join(offer.seller_name.casefold().split()) == last_seller_key
-        and offer.match_quality in {"exact", "strong"}
     ]
-    similar_products = [offer for offer in offers if offer.match_quality == "similar"][:3]
+    # Keep uncertain candidates visible instead of silently dropping them.
+    # "unknown" is not a claim that the product matches; the UI labels it for review.
+    similar_products = [
+        offer for offer in offers if offer.match_quality in {"similar", "unknown"}
+    ][:3]
 
     return {
         "query": q.strip(),
