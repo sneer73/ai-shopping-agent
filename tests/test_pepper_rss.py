@@ -5,14 +5,14 @@ import pytest
 from app.shopping import pepper
 
 
-RSS = b"""<?xml version="1.0" encoding="UTF-8"?>
+RSS = """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel><title>Pepper</title>
 <item><title>Kawa ziarnista Lavazza 1 kg</title>
 <description><![CDATA[<p>Dobra cena na kawę.</p>]]></description>
 <link>https://www.pepper.pl/promocje/kawa-lavazza-123</link></item>
 <item><title>Słuchawki bezprzewodowe</title><description>Promocja na słuchawki</description>
 <link>https://www.pepper.pl/promocje/sluchawki-456</link></item>
-</channel></rss>"""
+</channel></rss>""".encode("utf-8")
 
 
 def test_fetch_pepper_rss_uses_chrome_impersonation_and_parses_entries(monkeypatch):
