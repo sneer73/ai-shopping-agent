@@ -20,7 +20,7 @@ class PepperFeedError(RuntimeError):
 def _plain_text(value: object) -> str:
     text = html.unescape(str(value or ""))
     text = re.sub(r"<[^>]+>", " ", text)
-    return re.sub(r"\\s+", " ", text).strip()
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def fetch_pepper_rss(
@@ -82,7 +82,7 @@ def search_pepper_rss(
     """Search fetched RSS entries locally; no Pepper API or site search endpoint."""
     terms = {
         token.casefold()
-        for token in re.findall(r"[\\w]+", query, flags=re.UNICODE)
+        for token in re.findall(r"[\w]+", query, flags=re.UNICODE)
         if len(token) > 1
     }
     if not terms:
