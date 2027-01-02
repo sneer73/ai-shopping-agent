@@ -218,10 +218,13 @@ class SerpApiShoppingProvider:
                 error_class = "unsupported_engine"
             elif any(term in provider_text for term in ("invalid parameter", "missing parameter", "invalid query")):
                 error_class = "invalid_request"
-            elif any(term in provider_text for term in ("no results", "did not return any results", "hasn't returned")):
+            elif any(term in provider_text for term in ("no results", "did not return any results", "hasn't returned", "has not returned")):
                 error_class = "no_results"
             else:
                 error_class = "unknown"
+            if engine == "google" and error_class == "no_results":
+                logger.info("SerpApi organic search returned no results: engine=%s", engine)
+                return {"organic_results": []}
             logger.warning(
                 "SerpApi provider error: engine=%s error_class=%s",
                 engine,
@@ -466,9 +469,12 @@ class SerpApiShoppingProvider:
             brand_key = brand_query.casefold()
             if brand_key not in domain.casefold() and brand_key not in title_and_snippet:
                 continue
-            if any(term in title_and_snippet for term in ("official", "oficjalny", "sklep producenta", "manufacturer")):
-                official_domain = domain
-                break
+            # The discovery query already explicitly asks for the brand's
+            # official store. Requiring Google to repeat "official" in the
+            # title/snippet is brittle: the first result can be the real
+            # manufacturer domain without that wording.
+            official_domain = domain
+            break
         if not official_domain:
             return "not_verified", []
 
