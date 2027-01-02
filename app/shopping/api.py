@@ -189,10 +189,6 @@ def grouped_shopping_search(
     provider = SerpApiShoppingProvider()
     try:
         offers = provider.search(offer_query, limit=40)
-        manufacturer_status, manufacturer_offers = provider.search_official_store(
-            offer_query,
-            brand=(last_purchase or {}).get("brand") or (last_purchase or {}).get("manufacturer"),
-        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid search request") from exc
     except SerpApiError as exc:
@@ -200,6 +196,16 @@ def grouped_shopping_search(
         status_code = 503 if message == "SerpApi is not configured" else 502
         detail = "Shopping search provider is not configured" if status_code == 503 else "Shopping search provider failed"
         raise HTTPException(status_code=status_code, detail=detail) from exc
+
+    # Manufacturer discovery is an optional enrichment. A failure in this
+    # secondary Google engine must never hide successful Shopping results.
+    try:
+        manufacturer_status, manufacturer_offers = provider.search_official_store(
+            offer_query,
+            brand=(last_purchase or {}).get("brand") or (last_purchase or {}).get("manufacturer"),
+        )
+    except (ValueError, SerpApiError):
+        manufacturer_status, manufacturer_offers = "temporarily_unavailable", []
 
     def serialize_offer(offer):
         return {
