@@ -238,7 +238,7 @@ def grouped_shopping_search(
     # "unknown" is not a claim that the product matches; the UI labels it for review.
     similar_products = [
         offer for offer in offers if offer.match_quality in {"similar", "unknown"}
-    ][:10]
+    ][:3]
 
     return {
         "query": q.strip(),
