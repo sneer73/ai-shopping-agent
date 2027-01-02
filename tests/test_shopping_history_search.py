@@ -217,3 +217,55 @@ def test_grouped_search_requires_google_account(monkeypatch):
     monkeypatch.setattr(shopping_api, "SerpApiShoppingProvider", unexpected_provider)
     response = client.get("/api/shopping/search", params={"q": "SFD"})
     assert response.status_code == 401
+
+
+
+def test_grouped_search_respects_selected_sources(monkeypatch):
+    _database(monkeypatch)
+    calls = {"shopping": 0, "producer": 0}
+
+    class FakeProvider:
+        def search(self, query, *, limit):
+            calls["shopping"] += 1
+            return []
+
+        def search_official_store(self, query, *, brand=None, candidate_domains=None):
+            calls["producer"] += 1
+            return "found", []
+
+    monkeypatch.setattr(shopping_api, "SerpApiShoppingProvider", FakeProvider)
+    response = client.get(
+        "/api/shopping/search",
+        params=[("q", "SFD"), ("sources", "ceneo"), ("sources", "pepper")],
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["selected_sources"] == ["ceneo", "pepper"]
+    assert calls == {"shopping": 0, "producer": 0}
+    assert payload["shopping_offers"] == []
+    assert payload["manufacturer_offers_status"] == "not_selected"
+    assert payload["source_status"]["ceneo"] == "not_integrated"
+    assert payload["source_status"]["pepper"] == "not_integrated"
+
+
+def test_grouped_search_can_disable_manufacturer_search(monkeypatch):
+    _database(monkeypatch)
+    calls = {"shopping": 0, "producer": 0}
+
+    class FakeProvider:
+        def search(self, query, *, limit):
+            calls["shopping"] += 1
+            return []
+
+        def search_official_store(self, query, *, brand=None, candidate_domains=None):
+            calls["producer"] += 1
+            return "found", []
+
+    monkeypatch.setattr(shopping_api, "SerpApiShoppingProvider", FakeProvider)
+    response = client.get(
+        "/api/shopping/search",
+        params=[("q", "SFD"), ("sources", "other")],
+    )
+    assert response.status_code == 200
+    assert calls == {"shopping": 1, "producer": 0}
+    assert response.json()["source_status"]["producer"] == "not_selected"

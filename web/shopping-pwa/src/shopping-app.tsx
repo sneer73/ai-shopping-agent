@@ -3,7 +3,7 @@ import {
   CalendarDays, Check, ChevronDown, Clock3, LogIn, LogOut, Mail, Mic, PackageCheck, Search, ShoppingBag, Sparkles, X,
 } from "lucide-react";
 
-type SourceId = "allegro" | "amazon" | "olx" | "zalando" | "producer" | "other";
+type SourceId = "allegro" | "amazon" | "olx" | "zalando" | "producer" | "ceneo" | "pepper" | "other";
 type Lookback = "24" | "all";
 type AuthState = { status: "loading" | "signed-out" | "signed-in" | "error"; email?: string };
 type HistoryMatch = {
@@ -13,7 +13,7 @@ type HistoryMatch = {
 };
 
 type ShoppingOffer = { title: string; seller_name: string | null; product_url: string | null; item_price: string | null; currency: string | null; delivery_price: string | null; delivery_text: string | null; match_quality: string; availability: string; comparable_total: string | null; };
-type GroupedSearch = { query: string; offer_query: string; provider: string; last_purchase: HistoryMatch | null; history_matches: HistoryMatch[]; history_match_count: number; last_seller_offers: ShoppingOffer[]; shopping_offers: ShoppingOffer[]; manufacturer_offers: ShoppingOffer[]; manufacturer_offers_status: string; similar_products: ShoppingOffer[]; };
+type GroupedSearch = { query: string; offer_query: string; provider: string; last_purchase: HistoryMatch | null; history_matches: HistoryMatch[]; history_match_count: number; last_seller_offers: ShoppingOffer[]; shopping_offers: ShoppingOffer[]; manufacturer_offers: ShoppingOffer[]; manufacturer_offers_status: string; similar_products: ShoppingOffer[]; selected_sources: SourceId[]; source_status: Record<SourceId, string>; };
 function OfferCard({ offer }: { offer: ShoppingOffer }) {
   return <article className="history-result offer-result">
     <strong>{offer.title}</strong>
@@ -30,6 +30,8 @@ const SOURCES: { id: SourceId; label: string; detail: string }[] = [
   { id: "olx", label: "OLX", detail: "Ogłoszenia" },
   { id: "zalando", label: "Zalando", detail: "Moda i obuwie" },
   { id: "producer", label: "Sklepy producentów", detail: "Oficjalne sklepy" },
+  { id: "ceneo", label: "Ceneo.pl", detail: "Porównywarka cen" },
+  { id: "pepper", label: "Pepper.pl", detail: "Promocje i okazje" },
   { id: "other", label: "Pozostałe sklepy", detail: "Inne źródła" },
 ];
 
@@ -209,6 +211,7 @@ export default function ShoppingApp() {
     try {
       const params = new URLSearchParams({ q: instruction.trim() });
       if (lookback === "24") params.set("history_lookback_months", "24");
+      selectedSources.forEach((source) => params.append("sources", source));
       const response = await fetch(API_BASE_URL + "/api/shopping/search?" + params.toString(), { credentials: "include" });
       if (response.status === 401) throw new Error("Sesja wygasła. Zaloguj się ponownie.");
       if (response.status === 403) throw new Error("Historia zakupów nie jest dostępna dla tego konta Google.");
@@ -325,7 +328,7 @@ export default function ShoppingApp() {
           <div className="summary-row"><span>Źródła</span><strong>{sourceNames.join(", ")}</strong></div>
           <div className="summary-row"><span>Historia</span><strong>{lookback === "24" ? "24 miesiące" : "Cała dostępna"}</strong></div>
           <div className="summary-row"><span>Termin</span><strong>{new Date(`${deadline}T12:00:00`).toLocaleDateString("pl-PL")}</strong></div>
-          <div className="notice"><strong>Wyszukiwanie w czterech sekcjach.</strong> Historia zakupów zostanie połączona z aktualnymi wynikami Google Shopping. Wybrane źródła i termin dostawy są na razie informacją z zapytania — nie filtrują jeszcze wyników dostawcy.</div>
+          <div className="notice"><strong>Wybrane źródła zostaną przekazane do wyszukiwania.</strong> Na tym etapie aktywne integracje obejmują ogólne wyniki Google Shopping („Pozostałe sklepy”) oraz wyszukiwanie sklepów producentów. Ceneo, Pepper, Allegro, Amazon, OLX i Zalando są widoczne jako źródła do uruchomienia, ale ich dedykowane integracje nie są jeszcze podłączone.</div>
           <button className="submit-button" type="button" onClick={searchPurchaseHistory} disabled={historyLoading}>
             {historyLoading ? "Szukam produktów i ofert…" : "Wyszukaj w czterech sekcjach"} <Search size={18} />
           </button>
@@ -338,6 +341,9 @@ export default function ShoppingApp() {
                 <p>Ilość: {purchase.quantity} · Historyczna cena: {purchase.line_total ? purchase.line_total + " " + purchase.currency : "Nieznana"}</p>
                 {purchase.product_url && <a href={purchase.product_url} target="_blank" rel="noreferrer">Otwórz historyczny produkt</a>}
               </article>) : <p>Brak pasującego zakupu w wybranym zakresie historii.</p>}
+            </section>
+            <section className="result-group"><h3>Źródła wyszukiwania</h3>
+              {SOURCES.map((source) => <p key={source.id}>{source.label}: {groupedResults.source_status[source.id] === "searched" || groupedResults.source_status[source.id] === "found" ? "sprawdzono" : groupedResults.source_status[source.id] === "not_selected" ? "wyłączone" : groupedResults.source_status[source.id] === "not_integrated" ? "integracja jeszcze niedostępna" : groupedResults.source_status[source.id] || "status nieznany"}</p>)}
             </section>
             <section className="result-group"><h3>02 · Aktualne oferty Google Shopping ({groupedResults.shopping_offers.length})</h3>
               {groupedResults.shopping_offers.length ? groupedResults.shopping_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Google Shopping nie zwrócił aktualnych ofert dla tego zapytania.</p>}

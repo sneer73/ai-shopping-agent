@@ -23,7 +23,7 @@ def test_shopping_config_returns_expected_policy():
     assert payload["history_lookback_months"] == 24
     assert payload["currency"] == "PLN"
     assert payload["require_known_delivery_cost"] is True
-    assert set(payload["sources"]) == {"allegro", "amazon", "olx", "zalando", "producer", "other"}
+    assert set(payload["sources"]) == {"allegro", "amazon", "olx", "zalando", "producer", "ceneo", "pepper", "other"}
 
 
 def test_market_offer_search_requires_login(monkeypatch):
