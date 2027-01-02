@@ -325,3 +325,149 @@ class SerpApiShoppingProvider:
                 match_quality=initial_match,
             ))
         return offers
+
+
+    @staticmethod
+    def _organic_domain(result: dict) -> str | None:
+        url = result.get("link")
+        if not isinstance(url, str):
+            return None
+        try:
+            host = (urlparse(url).hostname or "").lower()
+        except ValueError:
+            return None
+        blocked = ("google.", "youtube.", "facebook.", "instagram.", "allegro.", "amazon.", "ceneo.", "erli.")
+        if not host or any(host == item.rstrip(".") or host.endswith("." + item.rstrip(".")) for item in blocked):
+            return None
+        return host[4:] if host.startswith("www.") else host
+
+    @staticmethod
+    def _product_page_data(url: str) -> tuple[str | None, Decimal | None, str | None]:
+        """Read public Product JSON-LD metadata without bypassing site controls."""
+        try:
+            request = Request(url, headers={"User-Agent": "Mobile-Shopper/1.0", "Accept": "text/html"})
+            with urlopen(request, timeout=12) as response:
+                html = response.read(1_500_000).decode("utf-8", errors="replace")
+        except (HTTPError, URLError, TimeoutError, OSError, UnicodeDecodeError):
+            return None, None, None
+        scripts = re.findall(
+            r'<script[^>]+type=["\\']application/ld\\+json["\\'][^>]*>(.*?)</script>',
+            html, flags=re.I | re.S,
+        )
+
+        def walk(value):
+            if isinstance(value, dict):
+                kind = value.get("@type")
+                kinds = kind if isinstance(kind, list) else [kind]
+                if any(str(item).casefold() == "product" for item in kinds):
+                    yield value
+                for child in value.values():
+                    yield from walk(child)
+            elif isinstance(value, list):
+                for child in value:
+                    yield from walk(child)
+
+        for script in scripts:
+            try:
+                payload = json.loads(script.strip())
+            except (json.JSONDecodeError, TypeError):
+                continue
+            for product in walk(payload):
+                title = str(product.get("name") or "").strip() or None
+                offers = product.get("offers") or {}
+                if isinstance(offers, list):
+                    offers = offers[0] if offers else {}
+                if not isinstance(offers, dict):
+                    offers = {}
+                price = _decimal(offers.get("price") or offers.get("lowPrice"))
+                currency = str(offers.get("priceCurrency") or "").upper() or None
+                if currency != "PLN":
+                    price = None
+                availability_text = str(offers.get("availability") or "").casefold()
+                availability = (
+                    "available" if "instock" in availability_text
+                    else "unavailable" if any(x in availability_text for x in ("outofstock", "soldout", "discontinued"))
+                    else None
+                )
+                return title, price, availability
+        return None, None, None
+
+    def search_official_store(
+        self, product_title: str, *, brand: str | None = None
+    ) -> tuple[str, list[SerpApiOffer]]:
+        """Discover a brand's official domain through Google, then search only that domain."""
+        clean_title = product_title.strip()
+        clean_brand = (brand or "").strip()
+        if not clean_title:
+            return "not_found", []
+        brand_query = clean_brand or clean_title.split()[0]
+        discovery = self._request_json({
+            "engine": "google",
+            "q": f'"{brand_query}" official store official website',
+            "gl": "pl", "hl": "pl", "google_domain": "google.pl",
+            "num": "10",
+        })
+        candidates = discovery.get("organic_results") or []
+        official_domain = None
+        for result in candidates:
+            if not isinstance(result, dict):
+                continue
+            domain = self._organic_domain(result)
+            if not domain:
+                continue
+            title_and_snippet = " ".join(
+                str(result.get(key) or "") for key in ("title", "snippet")
+            ).casefold()
+            brand_key = brand_query.casefold()
+            if brand_key not in domain.casefold() and brand_key not in title_and_snippet:
+                continue
+            if any(term in title_and_snippet for term in ("official", "oficjalny", "sklep producenta", "manufacturer")):
+                official_domain = domain
+                break
+        if not official_domain:
+            return "not_verified", []
+
+        product_search = self._request_json({
+            "engine": "google",
+            "q": f'site:{official_domain} "{clean_title}"',
+            "gl": "pl", "hl": "pl", "google_domain": "google.pl",
+            "num": "10",
+        })
+        results = product_search.get("organic_results") or []
+        offers: list[SerpApiOffer] = []
+        for result in results[:5]:
+            if not isinstance(result, dict):
+                continue
+            link = result.get("link")
+            domain = self._organic_domain(result)
+            if not isinstance(link, str) or domain != official_domain:
+                continue
+            title = str(result.get("title") or "").strip()
+            snippet = str(result.get("snippet") or "")
+            if not title:
+                continue
+            page_title, page_price, page_availability = self._product_page_data(link)
+            final_title = page_title or title
+            quality = classify_product_match(
+                _product_identity(clean_title), _product_identity(final_title)
+            ).value
+            # A product result must at least strongly match the requested item.
+            if quality not in {"exact", "strong"}:
+                continue
+            price = page_price
+            if price is None:
+                match = re.search(r"([0-9][0-9\\s.,]*)\\s*(?:PLN|zł)", snippet, re.I)
+                if match:
+                    raw = match.group(1).replace(" ", "")
+                    raw = raw.replace(".", "").replace(",", ".") if "," in raw else raw
+                    parsed = _decimal(raw)
+                    price = parsed if parsed is not None and parsed >= 0 else None
+            offers.append(SerpApiOffer(
+                title=final_title, seller_name=brand_query,
+                product_url=link, item_price=price,
+                currency="PLN" if price is not None else None,
+                delivery_price=None, delivery_text=None,
+                product_id=None, match_quality=quality,
+                availability=page_availability or "unknown",
+            ))
+        return ("found" if offers else "not_found"), offers
