@@ -197,12 +197,37 @@ def grouped_shopping_search(
         detail = "Shopping search provider is not configured" if status_code == 503 else "Shopping search provider failed"
         raise HTTPException(status_code=status_code, detail=detail) from exc
 
+    # Reuse direct Shopping merchant domains when the seller name and domain
+    # both identify the historical brand. This gives manufacturer lookup a
+    # concrete lead instead of making it rediscover the same store from scratch.
+    brand = (last_purchase or {}).get("brand") or (last_purchase or {}).get("manufacturer")
+    if not brand:
+        first_token = offer_query.split()[0] if offer_query.split() else ""
+        brand = first_token if first_token.isupper() and len(first_token) >= 2 else None
+    brand_key = "".join(ch for ch in (brand or "").casefold() if ch.isalnum())
+    candidate_domains = []
+    if brand_key:
+        for offer in offers:
+            if not offer.seller_name or not offer.product_url:
+                continue
+            seller_key = "".join(ch for ch in offer.seller_name.casefold() if ch.isalnum())
+            try:
+                from urllib.parse import urlparse
+                host = (urlparse(offer.product_url).hostname or "").casefold()
+            except ValueError:
+                continue
+            host_key = "".join(ch for ch in host if ch.isalnum())
+            if brand_key in seller_key and brand_key in host_key:
+                candidate_domains.append(host.removeprefix("www."))
+    candidate_domains = list(dict.fromkeys(candidate_domains))
+
     # Manufacturer discovery is an optional enrichment. A failure in this
     # secondary Google engine must never hide successful Shopping results.
     try:
         manufacturer_status, manufacturer_offers = provider.search_official_store(
             offer_query,
-            brand=(last_purchase or {}).get("brand") or (last_purchase or {}).get("manufacturer"),
+            brand=brand,
+            candidate_domains=candidate_domains,
         )
     except (ValueError, SerpApiError):
         manufacturer_status, manufacturer_offers = "temporarily_unavailable", []
