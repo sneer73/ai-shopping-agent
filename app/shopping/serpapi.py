@@ -222,6 +222,9 @@ class SerpApiShoppingProvider:
                 error_class = "no_results"
             else:
                 error_class = "unknown"
+            if engine == "google" and error_class == "no_results":
+                logger.info("SerpApi organic search returned no results: engine=%s", engine)
+                return {"organic_results": []}
             logger.warning(
                 "SerpApi provider error: engine=%s error_class=%s",
                 engine,
