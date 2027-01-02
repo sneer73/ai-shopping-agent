@@ -245,7 +245,7 @@ def test_grouped_search_respects_selected_sources(monkeypatch):
     assert payload["shopping_offers"] == []
     assert payload["manufacturer_offers_status"] == "not_selected"
     assert payload["source_status"]["ceneo"] == "not_integrated"
-    assert payload["source_status"]["pepper"] == "not_integrated"
+    assert payload["source_status"]["pepper"] == "no_results"
 
 
 def test_grouped_search_can_disable_manufacturer_search(monkeypatch):
