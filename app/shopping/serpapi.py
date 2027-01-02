@@ -493,9 +493,25 @@ class SerpApiShoppingProvider:
         if not official_domain:
             return "not_verified", []
 
+        # Search with compact product terms rather than the complete
+        # historical order title, which often contains marketplace wording.
+        generic_terms = {
+            "odzywka", "bialkowa", "bialko", "protein", "whey",
+            "koncentrat", "serwatkowe", "naturalny", "natural",
+            "produkt", "sklep", "smak",
+        }
+        title_terms = re.findall(r"[a-z0-9]+", clean_title.casefold())
+        brand_terms = re.findall(r"[a-z0-9]+", brand_query.casefold())
+        search_terms = list(dict.fromkeys(
+            brand_terms + [
+                term for term in title_terms
+                if term not in generic_terms and term not in brand_terms
+            ]
+        ))[:8]
+        product_query = " ".join(search_terms) or clean_title
         product_search = self._request_json({
             "engine": "google",
-            "q": f'site:{official_domain} {clean_title}',
+            "q": f"site:{official_domain} {product_query}",
             "gl": "pl", "hl": "pl", "google_domain": "google.pl",
             "num": "10",
         })
@@ -517,11 +533,9 @@ class SerpApiShoppingProvider:
             quality = classify_product_match(
                 _product_identity(clean_title), _product_identity(final_title)
             ).value
-            # Keep plausible candidates visible for review. The domain is
-            # already constrained to the verified brand site; the UI marks
-            # non-exact matches instead of silently discarding them.
-            if quality == "unknown":
-                continue
+            # The result is already restricted to the verified official
+            # domain. Preserve uncertain title matches and let the UI label
+            # them for review instead of dropping them here.
             price = page_price
             if price is None:
                 match = re.search(r"([0-9][0-9\s.,]*)\s*(?:PLN|zł)", snippet, re.I)
