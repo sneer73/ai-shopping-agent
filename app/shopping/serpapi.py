@@ -441,7 +441,11 @@ class SerpApiShoppingProvider:
         return None, None, None
 
     def search_official_store(
-        self, product_title: str, *, brand: str | None = None
+        self,
+        product_title: str,
+        *,
+        brand: str | None = None,
+        candidate_domains: list[str] | None = None,
     ) -> tuple[str, list[SerpApiOffer]]:
         """Discover a brand's official domain through Google, then search only that domain."""
         clean_title = product_title.strip()
@@ -457,7 +461,18 @@ class SerpApiShoppingProvider:
         })
         candidates = discovery.get("organic_results") or []
         official_domain = None
+        # A Shopping merchant is only a lead, not proof of official status.
+        # Accept it only when its hostname itself contains the brand token.
+        for candidate in candidate_domains or []:
+            domain = candidate.casefold().removeprefix("www.")
+            domain_key = "".join(ch for ch in domain if ch.isalnum())
+            brand_key = "".join(ch for ch in brand_query.casefold() if ch.isalnum())
+            if domain and brand_key and brand_key in domain_key:
+                official_domain = domain
+                break
         for result in candidates:
+            if official_domain:
+                break
             if not isinstance(result, dict):
                 continue
             domain = self._organic_domain(result)
