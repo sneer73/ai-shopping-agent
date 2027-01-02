@@ -6,6 +6,7 @@ delivery dates, shipping prices, or mandatory fees from missing data.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from urllib.request import Request, urlopen
 
 
 SERPAPI_ENDPOINT = "https://serpapi.com/search.json"
+logger = logging.getLogger(__name__)
 
 
 class SerpApiError(RuntimeError):
@@ -172,16 +174,40 @@ class SerpApiShoppingProvider:
             f"{SERPAPI_ENDPOINT}?{urlencode(request_params)}",
             headers={"Accept": "application/json", "User-Agent": "Mobile-Shopper/1.0"},
         )
+        engine = params.get("engine", "unknown")
         try:
             with urlopen(request, timeout=self.timeout_seconds) as response:
                 payload = json.loads(response.read().decode("utf-8"))
-        except (HTTPError, URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        except HTTPError as exc:
+            # Never log the exception text: it may contain the API key in its URL.
+            logger.warning(
+                "SerpApi HTTP failure: engine=%s status=%s",
+                engine,
+                exc.code,
+            )
+            raise SerpApiError("SerpApi request failed") from exc
+        except URLError as exc:
+            # Log only the reason's type, not its value or request URL.
+            logger.warning(
+                "SerpApi connection failure: engine=%s reason_type=%s",
+                engine,
+                type(exc.reason).__name__,
+            )
+            raise SerpApiError("SerpApi request failed") from exc
+        except (TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            logger.warning(
+                "SerpApi response failure: engine=%s error_type=%s",
+                engine,
+                type(exc).__name__,
+            )
             raise SerpApiError("SerpApi request failed") from exc
 
         if not isinstance(payload, dict):
+            logger.warning("SerpApi invalid response type: engine=%s", engine)
             raise SerpApiError("SerpApi returned an invalid response")
         metadata = payload.get("search_metadata") or {}
         if metadata.get("status") == "Error" or payload.get("error"):
+            logger.warning("SerpApi provider error: engine=%s", engine)
             raise SerpApiError("SerpApi reported a search error")
         return payload
 
