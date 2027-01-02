@@ -245,6 +245,7 @@ def grouped_shopping_search(
         "history_matches": history["matches"],
         "history_match_count": history["total"],
         "last_seller_offers": [serialize_offer(offer) for offer in last_seller_offers],
+        "shopping_offers": [serialize_offer(offer) for offer in offers],
         # This group is populated only after Google discovery identifies a
         # candidate official domain and the product page strongly matches.
         "manufacturer_offers": [serialize_offer(offer) for offer in manufacturer_offers],
