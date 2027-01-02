@@ -13,7 +13,7 @@ type HistoryMatch = {
 };
 
 type ShoppingOffer = { title: string; seller_name: string | null; product_url: string | null; item_price: string | null; currency: string | null; delivery_price: string | null; delivery_text: string | null; match_quality: string; availability: string; comparable_total: string | null; };
-type GroupedSearch = { query: string; offer_query: string; provider: string; last_purchase: HistoryMatch | null; history_matches: HistoryMatch[]; history_match_count: number; last_seller_offers: ShoppingOffer[]; manufacturer_offers: ShoppingOffer[]; manufacturer_offers_status: string; similar_products: ShoppingOffer[]; };
+type GroupedSearch = { query: string; offer_query: string; provider: string; last_purchase: HistoryMatch | null; history_matches: HistoryMatch[]; history_match_count: number; last_seller_offers: ShoppingOffer[]; shopping_offers: ShoppingOffer[]; manufacturer_offers: ShoppingOffer[]; manufacturer_offers_status: string; similar_products: ShoppingOffer[]; };
 function OfferCard({ offer }: { offer: ShoppingOffer }) {
   return <article className="history-result offer-result">
     <strong>{offer.title}</strong>
@@ -338,6 +338,9 @@ export default function ShoppingApp() {
                 <p>Ilość: {purchase.quantity} · Historyczna cena: {purchase.line_total ? purchase.line_total + " " + purchase.currency : "Nieznana"}</p>
                 {purchase.product_url && <a href={purchase.product_url} target="_blank" rel="noreferrer">Otwórz historyczny produkt</a>}
               </article>) : <p>Brak pasującego zakupu w wybranym zakresie historii.</p>}
+            </section>
+            <section className="result-group"><h3>02 · Aktualne oferty Google Shopping ({groupedResults.shopping_offers.length})</h3>
+              {groupedResults.shopping_offers.length ? groupedResults.shopping_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Google Shopping nie zwrócił aktualnych ofert dla tego zapytania.</p>}
             </section>
             <section className="result-group"><h3>02 · Aktualne oferty ostatniego sprzedawcy</h3>
               {groupedResults.last_seller_offers.length ? groupedResults.last_seller_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Brak potwierdzonych aktualnych ofert tego sprzedawcy.</p>}
