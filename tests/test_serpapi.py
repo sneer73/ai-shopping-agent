@@ -230,3 +230,24 @@ def test_search_marks_different_package_size_as_similar_not_strong(monkeypatch):
     assert len(offers) == 1
     assert offers[0].match_quality == "similar"
     assert offers[0].product_url == "https://allegro.pl/oferta/melvit-500g"
+
+ 
+ 
+def test_provider_error_logs_safe_error_class_without_raw_payload(monkeypatch, caplog):
+    class FakeResponse:
+        def __enter__(self): return self
+        def __exit__(self, *args): return False
+        def read(self):
+            return json.dumps({
+                "search_metadata": {"status": "Error"},
+                "error": "Google engine is not supported by this plan; secret=test-secret",
+            }).encode()
+
+    monkeypatch.setattr("app.shopping.serpapi.urlopen", lambda *a, **k: FakeResponse())
+    with pytest.raises(SerpApiError):
+        SerpApiShoppingProvider("test-secret")._request_json({"engine": "google"})
+
+    assert "engine=google" in caplog.text
+    assert "error_class=quota_or_plan" in caplog.text
+    assert "test-secret" not in caplog.text
+    assert "not supported by this plan" not in caplog.text

@@ -207,7 +207,26 @@ class SerpApiShoppingProvider:
             raise SerpApiError("SerpApi returned an invalid response")
         metadata = payload.get("search_metadata") or {}
         if metadata.get("status") == "Error" or payload.get("error"):
-            logger.warning("SerpApi provider error: engine=%s", engine)
+            # Classify the provider response without logging its raw text:
+            # error payloads can contain request details or other sensitive data.
+            provider_text = str(payload.get("error") or metadata.get("status_message") or "").casefold()
+            if any(term in provider_text for term in ("api key", "unauthorized", "authentication", "invalid key")):
+                error_class = "authentication"
+            elif any(term in provider_text for term in ("quota", "limit exceeded", "out of searches", "plan")):
+                error_class = "quota_or_plan"
+            elif any(term in provider_text for term in ("unsupported", "not supported", "invalid engine")):
+                error_class = "unsupported_engine"
+            elif any(term in provider_text for term in ("invalid parameter", "missing parameter", "invalid query")):
+                error_class = "invalid_request"
+            elif any(term in provider_text for term in ("no results", "did not return any results", "hasn't returned")):
+                error_class = "no_results"
+            else:
+                error_class = "unknown"
+            logger.warning(
+                "SerpApi provider error: engine=%s error_class=%s",
+                engine,
+                error_class,
+            )
             raise SerpApiError("SerpApi reported a search error")
         return payload
 

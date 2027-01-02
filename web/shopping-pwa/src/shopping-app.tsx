@@ -346,7 +346,7 @@ export default function ShoppingApp() {
               {groupedResults.last_seller_offers.length ? groupedResults.last_seller_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Brak potwierdzonych aktualnych ofert tego sprzedawcy.</p>}
             </section>
             <section className="result-group"><h3>03 · Oficjalny sklep producenta</h3>
-              {groupedResults.manufacturer_offers.length ? groupedResults.manufacturer_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>{groupedResults.manufacturer_offers_status === "not_verified" ? "Nie udało się wiarygodnie potwierdzić oficjalnej domeny producenta." : "Nie znaleziono pasującego produktu w oficjalnym sklepie producenta."}</p>}
+              {groupedResults.manufacturer_offers.length ? groupedResults.manufacturer_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>{groupedResults.manufacturer_offers_status === "temporarily_unavailable" ? "Wyszukiwanie sklepu producenta jest chwilowo niedostępne. Pozostałe wyniki wyszukiwania działają normalnie." : groupedResults.manufacturer_offers_status === "not_verified" ? "Nie udało się wiarygodnie potwierdzić oficjalnej domeny producenta." : "Nie znaleziono pasującego produktu w oficjalnym sklepie producenta."}</p>}
             </section>
             <section className="result-group"><h3>04 · Podobne produkty</h3>
               {groupedResults.similar_products.length ? groupedResults.similar_products.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Nie znaleziono podobnych produktów.</p>}
