@@ -1,4 +1,5 @@
 import json
+import logging
 from decimal import Decimal
 from urllib.parse import parse_qs, urlparse
 
@@ -254,6 +255,7 @@ def test_provider_error_logs_safe_error_class_without_raw_payload(monkeypatch, c
 
 
 def test_google_no_results_is_returned_as_empty_organic_results(monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger="app.shopping.serpapi")
     class FakeResponse:
         def __enter__(self): return self
         def __exit__(self, *args): return False
