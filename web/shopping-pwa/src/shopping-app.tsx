@@ -17,7 +17,7 @@ type GroupedSearch = { query: string; offer_query: string; provider: string; las
 function OfferCard({ offer }: { offer: ShoppingOffer }) {
   return <article className="history-result offer-result">
     <strong>{offer.title}</strong>
-    <p>{offer.seller_name || "Sprzedawca nieznany"} · {offer.item_price ? offer.item_price + " " + (offer.currency || "") : "Cena nieznana"}</p>
+    <p><span className="match-label">{offer.match_quality === "exact" ? "Dokładny produkt" : offer.match_quality === "strong" ? "Silne dopasowanie" : offer.match_quality === "similar" ? "Podobny produkt" : "Do weryfikacji"}</span> · {offer.seller_name || "Sprzedawca nieznany"} · {offer.item_price ? offer.item_price + " " + (offer.currency || "") : "Cena nieznana"}</p>
     <p>Dostawa: {offer.delivery_price !== null ? offer.delivery_price + " " + (offer.currency || "") : offer.delivery_text || "Koszt niepotwierdzony"} · Dostępność: {offer.availability === "available" ? "Dostępny" : offer.availability === "unavailable" ? "Niedostępny" : "Nieznana"}</p>
     {offer.product_url && <a href={offer.product_url} target="_blank" rel="noreferrer">Otwórz ofertę</a>}
   </article>;
@@ -342,14 +342,14 @@ export default function ShoppingApp() {
             <section className="result-group"><h3>02 · Aktualne oferty Google Shopping ({groupedResults.shopping_offers.length})</h3>
               {groupedResults.shopping_offers.length ? groupedResults.shopping_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Google Shopping nie zwrócił aktualnych ofert dla tego zapytania.</p>}
             </section>
-            <section className="result-group"><h3>02 · Aktualne oferty ostatniego sprzedawcy</h3>
-              {groupedResults.last_seller_offers.length ? groupedResults.last_seller_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Brak potwierdzonych aktualnych ofert tego sprzedawcy.</p>}
+            <section className="result-group"><h3>03 · Oferty ostatniego sprzedawcy</h3>
+              {groupedResults.last_seller_offers.length ? groupedResults.last_seller_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Nie znaleziono ofert tego sprzedawcy w aktualnych wynikach Google Shopping.</p>}
             </section>
-            <section className="result-group"><h3>03 · Oficjalny sklep producenta</h3>
+            <section className="result-group"><h3>04 · Oficjalny sklep producenta</h3>
               {groupedResults.manufacturer_offers.length ? groupedResults.manufacturer_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>{groupedResults.manufacturer_offers_status === "temporarily_unavailable" ? "Wyszukiwanie sklepu producenta jest chwilowo niedostępne. Pozostałe wyniki wyszukiwania działają normalnie." : groupedResults.manufacturer_offers_status === "not_verified" ? "Nie udało się wiarygodnie potwierdzić oficjalnej domeny producenta." : "Nie znaleziono pasującego produktu w oficjalnym sklepie producenta."}</p>}
             </section>
-            <section className="result-group"><h3>04 · Podobne produkty</h3>
-              {groupedResults.similar_products.length ? groupedResults.similar_products.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Nie znaleziono podobnych produktów.</p>}
+            <section className="result-group"><h3>05 · Podobne i niezweryfikowane produkty</h3>
+              {groupedResults.similar_products.length ? groupedResults.similar_products.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Nie znaleziono podobnych ani niezweryfikowanych kandydatów.</p>}
             </section>
           </div>}
         </div>
