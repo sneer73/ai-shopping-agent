@@ -184,9 +184,10 @@ def test_grouped_search_uses_latest_purchase_and_keeps_groups_separate(monkeypat
                 offer("Alternative protein banana", "Other seller 4", "similar"),
             ]
 
-        def search_official_store(self, query, *, brand=None):
+        def search_official_store(self, query, *, brand=None, candidate_domains=None):
             assert query == "SFD WPC 80 protein vanilla"
-            assert brand is None
+            assert brand == "SFD"
+            assert candidate_domains == []
             return "found", [offer("SFD WPC 80 protein vanilla 700 g", "SFD", "strong")]
 
     monkeypatch.setattr(shopping_api, "SerpApiShoppingProvider", FakeProvider)
