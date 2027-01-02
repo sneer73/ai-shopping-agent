@@ -167,3 +167,59 @@ def test_grouped_search_uses_original_query_for_pepper_when_history_matches(monk
     assert response.status_code == 200
     assert observed == {"query": "SFD WPC 80 700g", "limit": 30}
     assert response.json()["source_status"]["pepper"] == "no_results"
+
+
+def test_grouped_search_marks_empty_google_shopping_results(monkeypatch):
+    monkeypatch.setattr(shopping_api, "_session_payload", lambda request: {"google_sub": "google-user"})
+    monkeypatch.setattr(
+        shopping_api,
+        "search_purchase_history",
+        lambda *args, **kwargs: {"matches": [], "total": 0},
+    )
+
+    class EmptyProvider:
+        def search(self, query, *, limit):
+            assert query == "SFD WPC 80 700g"
+            assert limit == 40
+            return []
+
+    monkeypatch.setattr(shopping_api, "SerpApiShoppingProvider", EmptyProvider)
+    response = client.get(
+        "/api/shopping/search",
+        params=[("q", "SFD WPC 80 700g"), ("sources", "other")],
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["source_status"]["other"] == "no_results"
+    assert payload["shopping_offers"] == []
+
+
+def test_grouped_search_keeps_other_results_when_google_shopping_is_unavailable(monkeypatch):
+    monkeypatch.setattr(shopping_api, "_session_payload", lambda request: {"google_sub": "google-user"})
+    monkeypatch.setattr(
+        shopping_api,
+        "search_purchase_history",
+        lambda *args, **kwargs: {
+            "matches": [{"item_id": 7, "title": "SFD WPC 80 700g", "seller_name": "Allegro"}],
+            "total": 1,
+        },
+    )
+
+    class BrokenProvider:
+        def search(self, query, *, limit):
+            raise SerpApiError("provider failure with private details")
+
+    monkeypatch.setattr(shopping_api, "SerpApiShoppingProvider", BrokenProvider)
+    response = client.get(
+        "/api/shopping/search",
+        params=[("q", "SFD WPC 80 700g"), ("sources", "other")],
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["source_status"]["other"] == "temporarily_unavailable"
+    assert payload["shopping_offers"] == []
+    assert payload["history_match_count"] == 1
+    assert payload["history_matches"][0]["title"] == "SFD WPC 80 700g"
+    assert "private details" not in response.text

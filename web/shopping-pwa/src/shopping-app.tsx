@@ -400,7 +400,7 @@ export default function ShoppingApp() {
                   <h4>{group.seller} <span>({group.offers.length})</span></h4>
                   {group.offers.map((offer, index) => <OfferCard key={offer.product_url || group.key + index} offer={offer} />)}
                 </div>)}
-              </> : <p>Google Shopping nie zwrócił aktualnych ofert dla tego zapytania.</p>}
+              </> : <p>{groupedResults.source_status.other === "temporarily_unavailable" ? "Google Shopping jest chwilowo niedostępny. Spróbuj ponownie później; pozostałe źródła i historia zakupów są nadal dostępne." : "Google Shopping nie znalazł ofert pasujących do tego zapytania."}</p>}
             </section>
             )}
             
