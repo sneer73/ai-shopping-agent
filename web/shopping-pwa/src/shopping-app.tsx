@@ -33,7 +33,7 @@ const SOURCES: { id: SourceId; label: string; detail: string }[] = [
   { id: "producer", label: "Sklepy producentów", detail: "Oficjalne sklepy" },
   { id: "ceneo", label: "Ceneo.pl", detail: "Porównywarka cen" },
   { id: "pepper", label: "Pepper.pl", detail: "Promocje i okazje" },
-  { id: "other", label: "Pozostałe sklepy", detail: "Inne źródła" },
+  { id: "other", label: "Google Shopping", detail: "Oferty z wyszukiwarki Google" },
 ];
 
 function localDateString(date: Date) {
