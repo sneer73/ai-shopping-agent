@@ -480,7 +480,7 @@ class SerpApiShoppingProvider:
 
         product_search = self._request_json({
             "engine": "google",
-            "q": f'site:{official_domain} "{clean_title}"',
+            "q": f'site:{official_domain} {clean_title}',
             "gl": "pl", "hl": "pl", "google_domain": "google.pl",
             "num": "10",
         })
@@ -502,8 +502,10 @@ class SerpApiShoppingProvider:
             quality = classify_product_match(
                 _product_identity(clean_title), _product_identity(final_title)
             ).value
-            # A product result must at least strongly match the requested item.
-            if quality not in {"exact", "strong"}:
+            # Keep plausible candidates visible for review. The domain is
+            # already constrained to the verified brand site; the UI marks
+            # non-exact matches instead of silently discarding them.
+            if quality == "unknown":
                 continue
             price = page_price
             if price is None:
