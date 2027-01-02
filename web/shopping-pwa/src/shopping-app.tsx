@@ -346,23 +346,35 @@ export default function ShoppingApp() {
             <section className="result-group"><h3>Źródła wyszukiwania</h3>
               {SOURCES.map((source) => <p key={source.id}>{source.label}: {groupedResults.source_status[source.id] === "searched" || groupedResults.source_status[source.id] === "found" ? "sprawdzono" : groupedResults.source_status[source.id] === "no_results" ? "brak pasujących wyników" : groupedResults.source_status[source.id] === "temporarily_unavailable" ? "chwilowo niedostępne" : groupedResults.source_status[source.id] === "not_selected" ? "wyłączone" : groupedResults.source_status[source.id] === "not_integrated" ? "integracja jeszcze niedostępna" : groupedResults.source_status[source.id] || "status nieznany"}</p>)}
             </section>
-            <section className="result-group"><h3>02 · Aktualne oferty Google Shopping ({groupedResults.shopping_offers.length})</h3>
+            {groupedResults.source_status.other !== "not_selected" && (
+              <section className="result-group"><h3>02 · Aktualne oferty Google Shopping ({groupedResults.shopping_offers.length})</h3>
               {groupedResults.shopping_offers.length ? groupedResults.shopping_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Google Shopping nie zwrócił aktualnych ofert dla tego zapytania.</p>}
             </section>
-            <section className="result-group"><h3>03 · Oferty ostatniego sprzedawcy</h3>
+            )}
+            
+            {groupedResults.source_status.other !== "not_selected" && (
+              <section className="result-group"><h3>03 · Oferty ostatniego sprzedawcy</h3>
               {groupedResults.last_seller_offers.length ? groupedResults.last_seller_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Nie znaleziono ofert tego sprzedawcy w aktualnych wynikach Google Shopping.</p>}
             </section>
-            <section className="result-group"><h3>04 · Oficjalny sklep producenta</h3>
+            )}
+            
+            {groupedResults.source_status.producer !== "not_selected" && (
+              <section className="result-group"><h3>04 · Oficjalny sklep producenta</h3>
               {groupedResults.manufacturer_offers.length ? groupedResults.manufacturer_offers.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>{groupedResults.manufacturer_offers_status === "temporarily_unavailable" ? "Wyszukiwanie sklepu producenta jest chwilowo niedostępne. Pozostałe wyniki wyszukiwania działają normalnie." : groupedResults.manufacturer_offers_status === "not_verified" ? "Nie udało się wiarygodnie potwierdzić oficjalnej domeny producenta." : "Nie znaleziono pasującego produktu w oficjalnym sklepie producenta."}</p>}
             </section>
-            <section className="result-group"><h3>05 · Okazje Pepper ({groupedResults.pepper_deals.length})</h3>
+            )}
+            
+            {groupedResults.source_status.pepper !== "not_selected" && (
+              <section className="result-group"><h3>05 · Okazje Pepper ({groupedResults.pepper_deals.length})</h3>
               {groupedResults.pepper_deals.length ? groupedResults.pepper_deals.map((deal, index) => <article className="history-result offer-result" key={deal.link || index}>
                 <strong>{deal.title}</strong>
                 {deal.description && <p>{deal.description}</p>}
                 <a href={deal.link} target="_blank" rel="noreferrer">Otwórz okazję na Pepper</a>
               </article>) : <p>{groupedResults.source_status.pepper === "temporarily_unavailable" ? "Kanał RSS Pepper jest chwilowo niedostępny." : groupedResults.source_status.pepper === "no_results" ? "Nie znaleziono pasujących okazji w aktualnym kanale RSS Pepper." : "Pepper nie został wybrany do wyszukiwania."}</p>}
             </section>
-            <section className="result-group"><h3>05 · Podobne i niezweryfikowane produkty</h3>
+            )}
+            
+            <section className="result-group"><h3>06 · Podobne i niezweryfikowane produkty</h3>
               {groupedResults.similar_products.length ? groupedResults.similar_products.map((offer, index) => <OfferCard key={offer.product_url || index} offer={offer} />) : <p>Nie znaleziono podobnych ani niezweryfikowanych kandydatów.</p>}
             </section>
           </div>}
