@@ -10,6 +10,8 @@ class ShoppingSource(StrEnum):
     OLX = "olx"
     ZALANDO = "zalando"
     PRODUCER = "producer"
+    CENEO = "ceneo"
+    PEPPER = "pepper"
     OTHER = "other"
 
 DEFAULT_SOURCES = list(ShoppingSource)
