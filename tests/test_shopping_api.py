@@ -126,3 +126,44 @@ def test_grouped_search_runs_pepper_rss_only_when_selected(monkeypatch):
     assert called == {"query": "kawa Lavazza", "limit": 30}
     assert payload["source_status"]["pepper"] == "searched"
     assert payload["pepper_deals"][0]["title"] == "Kawa ziarnista Lavazza 1 kg"
+
+
+
+def test_grouped_search_uses_original_query_for_pepper_when_history_matches(monkeypatch):
+    monkeypatch.setattr(shopping_api, "_session_payload", lambda request: {"google_sub": "google-user"})
+    monkeypatch.setattr(
+        shopping_api,
+        "search_purchase_history",
+        lambda *args, **kwargs: {
+            "matches": [{
+                "title": "SFD WPC 80 PURE 700G WHEY BIAŁKO SERWATKOWE KONCENTRAT BIAŁKA NATURAL",
+                "brand": "SFD",
+                "seller_name": "Example seller",
+            }],
+            "total": 1,
+        },
+    )
+
+    class ProviderMustNotSearch:
+        def search(self, query, *, limit):
+            raise AssertionError("Google Shopping must not run when only Pepper is selected")
+
+        def search_official_store(self, *args, **kwargs):
+            raise AssertionError("Manufacturer search must not run when only Pepper is selected")
+
+    monkeypatch.setattr(shopping_api, "SerpApiShoppingProvider", ProviderMustNotSearch)
+    observed = {}
+
+    def fake_pepper_search(query, *, limit):
+        observed.update(query=query, limit=limit)
+        return []
+
+    monkeypatch.setattr(shopping_api, "search_pepper_rss", fake_pepper_search)
+    response = client.get(
+        "/api/shopping/search",
+        params=[("q", "SFD WPC 80 700g"), ("sources", "pepper")],
+    )
+
+    assert response.status_code == 200
+    assert observed == {"query": "SFD WPC 80 700g", "limit": 30}
+    assert response.json()["source_status"]["pepper"] == "no_results"
